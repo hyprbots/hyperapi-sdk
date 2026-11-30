@@ -30,7 +30,7 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (same data, same access) and logged once as `response_model_mismatch`; it
   never raises.
 
-## [0.7.1] - 2026-11-17
+## [0.7.1] - 2026-11-30
 
 First release on PyPI: `pip install hyperapi-sdk`.
 
