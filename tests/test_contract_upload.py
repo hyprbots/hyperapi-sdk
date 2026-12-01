@@ -141,7 +141,7 @@ def test_upload_s3_failure_includes_aes256_hint(mock_api, client, tiny_pdf):
     with pytest.raises(DocumentUploadError) as ei:
         client.upload_document(tiny_pdf)
     assert ei.value.status_code == 403
-    assert "AES256" in str(ei.value)
+    assert "Upload failed (status 403)" in str(ei.value)
 
 
 def test_upload_missing_file_raises_filenotfound(client, tmp_path):
@@ -288,7 +288,7 @@ def test_upload_s3_put_request_error_raises(mock_api, client, tiny_pdf):
 
     with pytest.raises(DocumentUploadError) as ei:
         client.upload_document(tiny_pdf)
-    assert "S3 upload failed" in str(ei.value)
+    assert "Upload failed" in str(ei.value)
     assert ei.value.request_id
 
 

@@ -56,7 +56,8 @@ policy = client.extract(
 print(policy.result["data"])
 
 doc_type = client.classify("doc.pdf").result["document_type"]
-splits = client.split("binder.pdf").result["segmentation"]["splits"]
+split = client.split("binder.pdf").result
+splits = split["segmentation"]["splits"] if "segmentation" in split else []   # a single document needs no split
 
 masked = client.redact("contract.pdf")
 print(masked.result["summary"])                 # {"PERSON_NAME": 2, "EMAIL": 1, ...}
@@ -78,13 +79,15 @@ result.to_dict()                   # a plain dict, e.g. for json.dumps
 
 - A field the API adds later stays on the model and in `to_dict()`.
 - If a reply does not match its model, you get a `GenericResponse` with the same
-  data, and the SDK logs `response_model_mismatch` once.
+  data, and the SDK logs `response_model_mismatch` once. Use dict-style access
+  (`result["items"]`) on it; typed attributes such as `items_` are not there.
 - A key that clashes with a method gets a trailing underscore as an attribute:
   `batch.items_` (the key is still `batch["items"]`).
 
 ## Async client
 
-`AsyncHyperAPIClient` has the same methods; each one is a coroutine.
+`AsyncHyperAPIClient` has the same methods; each one is a coroutine. Close it with
+`async with` or `await client.aclose()`.
 
 ```python
 import asyncio
@@ -126,8 +129,9 @@ for item in status.items_:
 ```
 
 Batches accept `/v1/parse`, `/v1/extract`, `/v1/extract-omni`, `/v1/classify`,
-`/v1/split` and `/v1/redact`. Each `result_url` expires; call `get_batch()` again
-for a fresh one.
+`/v1/split` and `/v1/redact`. `wait_for_batch()` returns the first 200 items; for a
+larger batch, page with `get_batch(batch_id, offset=200)`. Each `result_url` expires;
+call `get_batch()` again for a fresh one.
 
 ## Configuration
 
@@ -165,8 +169,8 @@ Include the `request_id` when you contact support.
 
 ## Supported files
 
-PDF; images (PNG, JPEG, GIF, WebP, TIFF, HEIC); Office (DOCX, DOC, XLSX, XLS, PPTX,
-PPT); text and data (CSV, TXT, MD, RTF, JSON, XML); XPS; email (EML, MSG).
+PDF; images (PNG, JPEG, GIF, WebP, TIFF, HEIC, HEIF); Office (DOCX, DOC, XLSX, XLS, PPTX,
+PPT); text and data (CSV, TXT, MD, RTF, JSON, XML); XPS and OXPS; email (EML, MSG).
 
 ## More
 

@@ -314,7 +314,7 @@ class AsyncHyperAPIClient:
             FileNotFoundError: If the file does not exist.
             ValueError: If the path is not a regular file (a directory, pipe or device).
             AuthenticationError: 401 from the server.
-            DocumentUploadError: Any other failure on the presigned fetch or S3 PUT,
+            DocumentUploadError: Any other failure on the upload-URL request or the file upload,
                 including a presigned URL that is not https.
         """
         path = _regular_file(file_path)
@@ -328,7 +328,7 @@ class AsyncHyperAPIClient:
         request_id = headers["X-Request-ID"]
 
         # Send the file size so the server can pre-flight the size limit and
-        # reject oversized files with a 413 here, before the S3 PUT, instead of
+        # reject oversized files with a 413 here, before the upload, instead of
         # failing later at the PUT. Best-effort: skipped if stat() fails.
         body: dict[str, object] = {"filename": path.name, "content_type": content_type}
         try:
@@ -391,13 +391,12 @@ class AsyncHyperAPIClient:
             )
         except httpx.RequestError as e:
             raise DocumentUploadError(
-                f"S3 upload failed: {e}", request_id=request_id
+                f"Upload failed: {e}", request_id=request_id
             ) from None
 
         if s3_resp.status_code not in (200, 204):
             raise DocumentUploadError(
-                f"S3 PUT failed (status {s3_resp.status_code}). "
-                "Ensure x-amz-server-side-encryption: AES256 is present.",
+                f"Upload failed (status {s3_resp.status_code}).",
                 status_code=s3_resp.status_code,
                 request_id=request_id,
             )
@@ -585,7 +584,7 @@ class AsyncHyperAPIClient:
         ``data`` carries extra form fields beyond ``document_key`` (e.g. redact's
         ``pii_config``), sent in the form body alongside ``document_key``.
 
-        The op always uploads via the presigned-S3 flow: the API has no
+        The op always uploads via the upload-URL flow: the API has no
         direct-upload path and only accepts a ``document_key``. ``use_presigned``
         is retained for backward compatibility; ``use_presigned=False`` emits a
         ``DeprecationWarning`` and falls back to the presigned flow.
@@ -1225,12 +1224,10 @@ class AsyncHyperAPIClient:
         ``"A"``. ``result["result"]["metadata"]["groups_profile"]`` reports the
         profile applied.
 
-        ``force_refresh=True`` re-runs OCR instead of returning the stored
-        result. Parse results are cached as OCR output, so what this
-        bypasses is the OCR output itself, for 24 hours. Without it a retry
-        after a bad parse returns the same bad parse for the rest of the day.
-        Covers both ``mode="fast"`` and ``mode="advanced"``, which sit in
-        separate cache namespaces. A forced run is billed at full price where
+        ``force_refresh=True`` re-runs the parse instead of returning a stored
+        result from the last 24 hours. Without it a retry after a bad parse
+        returns the same bad parse for the rest of the day. Covers both
+        ``mode="fast"`` and ``mode="advanced"``. A forced run is billed at full price where
         a cached one costs nothing, so send it only when the caller explicitly
         asked to re-run.
 
@@ -1602,8 +1599,8 @@ class AsyncHyperAPIClient:
         """Submit a batch of already-uploaded documents for async processing.
 
         Returns immediately with ``{batch_id, status, total_items}``; the work
-        runs on spare capacity. Poll :meth:`get_batch` (or :meth:`wait_for_batch`)
-        for per-document results (each result lands in S3, keyed by ``doc_index``).
+        runs in the background. Poll :meth:`get_batch` (or :meth:`wait_for_batch`)
+        for per-document results (keyed by ``doc_index``).
 
         Args:
             endpoint: One of ``/v1/parse``, ``/v1/extract``,
@@ -1616,8 +1613,7 @@ class AsyncHyperAPIClient:
                 ``advanced`` runs layout-aware parsing. Advanced parse may not
                 be available for batch on your plan: the API then rejects the
                 batch with a ``400`` or ``403`` whose message says why. Batch
-                advanced parse runs on the lowest-priority lane, yielding to
-                interactive traffic, so it may take longer under load (24h SLA).
+                advanced parse may take longer under load (24h SLA).
                 Ignored by non-``/v1/parse`` endpoints.
             webhook_url: Optional completion webhook (delivered when available).
             metadata: Optional caller-supplied key/value tags stored with the
@@ -1820,7 +1816,7 @@ class AsyncHyperAPIClient:
                 See :py:meth:`submit_parse`.
             force_refresh: Re-run OCR instead of returning the cached result
                 (results are cached for 24 hours). See :py:meth:`submit_parse`.
-            use_presigned: Use the presigned-S3 upload flow (default True).
+            use_presigned: Use the upload-URL flow (default True).
             poll_timeout: Override the constructor's poll_timeout for this call.
             poll_interval: Override the constructor's poll_interval for this call.
 
@@ -2130,8 +2126,7 @@ class AsyncHyperAPIClient:
         partial = _partial_path(path)
         try:
             # Presigned URLs carry their own SigV4 signature — send no API-key headers.
-            # Redirects are followed (S3 answers a cross-region GET with a 307 to the
-            # regional endpoint), each hop checked for https before it is requested.
+            # Redirects are followed (storage can answer with a redirect), each hop checked for https before it is requested.
             async with _stream_presigned_get(self._client, url, base_url=self.base_url) as resp:
                 _check_download_reply(
                     resp, path, base_url=self.base_url, max_page_bytes=max_page_bytes

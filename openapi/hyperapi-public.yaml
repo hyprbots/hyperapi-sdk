@@ -14,7 +14,7 @@ security:
 paths:
   /v1/documents/upload:
     post:
-      summary: Get a presigned S3 PUT URL for a document
+      summary: Get an upload URL for a document
       requestBody:
         required: true
         content:

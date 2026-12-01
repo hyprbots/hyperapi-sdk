@@ -246,5 +246,5 @@ class RedactError(HyperAPIError):
 
 
 class DocumentUploadError(HyperAPIError):
-    """Raised when the presigned-URL flow fails (presigned fetch or S3 PUT)."""
+    """Raised when the presigned-URL flow fails (upload-URL request or the file upload)."""
     pass
