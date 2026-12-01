@@ -2125,7 +2125,7 @@ class HyperAPIClient:
         (template-driven — see ``schema`` below). For auto-detecting Advanced
         extraction, use :py:meth:`submit_extract_advanced`.
 
-        ``parse_mode`` explicitly selects the OCR engine, independent of
+        ``parse_mode`` explicitly selects the parse mode, independent of
         ``category``: ``"fast"`` (fast text extraction) or
         ``"advanced"`` (advanced layout-aware parsing for dense tables/forms —
         higher accuracy, slower, costs more; Plus plan or higher). Omit it
@@ -2199,7 +2199,7 @@ class HyperAPIClient:
         fields, everything else schema-less grounded extraction. Returns the same
         envelope shape as :py:meth:`submit_extract`.
 
-        ``parse_mode`` selects the OCR engine (``"fast"``/``"advanced"``,
+        ``parse_mode`` selects the parse mode (``"fast"``/``"advanced"``,
         same meaning as :py:meth:`submit_extract`).
 
         ``force_refresh=True`` reprocesses instead of returning the stored
