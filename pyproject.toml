@@ -43,13 +43,13 @@ dev = [
     "pytest-cov>=4.0.0",
     "pytest-asyncio>=0.23.0",
     "respx>=0.20.0",
-    "ruff==0.8.6",
+    "ruff==0.17.6",
     "pre-commit>=4.0.0",
 ]
 # Regenerates hyperapi/types/_generated.py from openapi/hyperapi-public.yaml.
 codegen = [
     "datamodel-code-generator==0.92.0",
-    "ruff==0.8.6",  # formats the generated file; a different ruff changes the output
+    "ruff==0.17.6",  # formats the generated file; a different ruff changes the output
 ]
 socks = [
     "httpx[socks]>=0.28.1,<1.0",
