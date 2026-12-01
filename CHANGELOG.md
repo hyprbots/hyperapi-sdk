@@ -5,6 +5,10 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- `tutorial/The_Billing_Typo.ipynb` and its image. It compared against third-party models and did not show SDK usage; see `tutorial/HyperAPI_SDK_Walkthrough.ipynb`.
+
 ## [0.8.0] - 2026-12-01
 
 ### Added
