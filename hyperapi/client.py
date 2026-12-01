@@ -48,6 +48,23 @@ from urllib.parse import quote
 
 import httpx
 
+from .types import (
+    BatchCreateResponse,
+    BatchListResponse,
+    BatchStatusResponse,
+    ClassifyResponse,
+    ExtractResponse,
+    GenericResponse,
+    HyperAPIModel,
+    JobEnvelope,
+    ParseResponse,
+    ProcessResult,
+    RecentJob,
+    RedactResponse,
+    SplitResponse,
+    UploadLimits,
+)
+from .types._coerce import coerce
 from .exceptions import (
     AuthenticationError,
     ClassifyError,
@@ -530,10 +547,46 @@ def _parse_params(
     return params
 
 
+# ── Typed results ───────────────────────────────────────────────────────────
+
+# Job.op (what the SDK submitted) -> the reply model of that operation.
+_OP_MODELS: dict[str, type[HyperAPIModel]] = {
+    "parse": ParseResponse,
+    "extract": ExtractResponse,
+    "classify": ClassifyResponse,
+    "split": SplitResponse,
+    "redact": RedactResponse,
+}
+# The reply's own `task` field, for a job whose op the SDK does not know
+# (wait_for_job called with a bare job id).
+_TASK_MODELS: dict[str, type[HyperAPIModel]] = {
+    **_OP_MODELS,
+    "extract-omni": ExtractResponse,
+}
+
+
+def _typed_result(op: str, res: Any) -> HyperAPIModel:
+    """A completed job's reply as its operation's model.
+
+    An empty or missing result stays an empty :class:`GenericResponse`
+    (equal to ``{}``), as it was an empty dict before.
+    """
+    if not isinstance(res, dict) or not res:
+        return GenericResponse()
+    model = _OP_MODELS.get(op) or _TASK_MODELS.get(str(res.get("task")))
+    return coerce(model or GenericResponse, res)
+
+
+def _plain(value: Any) -> Any:
+    """A model passed back into the SDK, as the plain dict the helpers expect."""
+    return value.to_dict() if isinstance(value, HyperAPIModel) else value
+
+
 def _parse_ocr_text(parse_result: Any) -> Any:
     """OCR text from a parse job result. The parse envelope nests its payload
     under `result` (parse_result["result"]["ocr"]); a flattened shape would put
     it at the top level. None if absent."""
+    parse_result = _plain(parse_result)
     if not isinstance(parse_result, dict):
         return None
     inner = parse_result.get("result")
@@ -549,6 +602,7 @@ def _pages_of(result: Any) -> list[dict]:
     ``result["result"]["pages"]``. A caller who already unwrapped the envelope
     holds them at ``result["pages"]``; both are accepted.
     """
+    result = _plain(result)
     if not isinstance(result, dict):
         raise ValueError(
             "Expected the dict returned by parse() or redact(output=\"urls\")"
@@ -639,7 +693,7 @@ def _check_server_url(
     )
 
 
-# Redirects a presigned GET may follow (S3 sends one 307 to the regional endpoint).
+# Redirects a presigned GET may follow (storage can answer with a redirect).
 _MAX_PRESIGNED_REDIRECTS = 5
 
 
@@ -720,7 +774,7 @@ def _check_download_reply(
     """Status, final-URL and declared-size checks before a page body is read."""
     if resp.status_code >= 400:
         raise _download_error(path, resp.status_code)
-    # Redirects are followed (S3 sends a 307 to the regional endpoint); the
+    # Redirects are followed (storage can answer with a redirect); the
     # final hop must meet the same https rule as the URL the API handed out.
     _check_server_url(str(resp.url), base_url=base_url, what="page image redirect")
     declared = resp.headers.get("content-length", "")
@@ -1030,7 +1084,7 @@ class HyperAPIClient:
     ) -> str:
         """Upload a document via the presigned-URL flow and return its document_key.
 
-        Performs the two HTTP hops (presigned-URL fetch + S3 PUT) so the
+        Performs the two HTTP hops (upload-URL request + file upload) so the
         returned ``document_key`` can be reused across subsequent calls
         without re-uploading the file.
 
@@ -1045,7 +1099,7 @@ class HyperAPIClient:
             FileNotFoundError: If the file does not exist.
             ValueError: If the path is not a regular file (a directory, pipe or device).
             AuthenticationError: 401 from the server.
-            DocumentUploadError: Any other failure on the presigned fetch or S3 PUT,
+            DocumentUploadError: Any other failure on the upload-URL request or the file upload,
                 including a presigned URL that is not https.
         """
         path = _regular_file(file_path)
@@ -1059,7 +1113,7 @@ class HyperAPIClient:
         request_id = headers["X-Request-ID"]
 
         # Send the file size so the server can pre-flight the size limit and
-        # reject oversized files with a 413 here, before the S3 PUT, instead of
+        # reject oversized files with a 413 here, before the upload, instead of
         # failing later at the PUT. Best-effort: skipped if stat() fails.
         body: dict[str, object] = {"filename": path.name, "content_type": content_type}
         try:
@@ -1121,13 +1175,12 @@ class HyperAPIClient:
                 )
         except httpx.RequestError as e:
             raise DocumentUploadError(
-                f"S3 upload failed: {e}", request_id=request_id
+                f"Upload failed: {e}", request_id=request_id
             ) from None
 
         if s3_resp.status_code not in (200, 204):
             raise DocumentUploadError(
-                f"S3 PUT failed (status {s3_resp.status_code}). "
-                "Ensure x-amz-server-side-encryption: AES256 is present.",
+                f"Upload failed (status {s3_resp.status_code}).",
                 status_code=s3_resp.status_code,
                 request_id=request_id,
             )
@@ -1140,7 +1193,7 @@ class HyperAPIClient:
 
     # ── Limits ───────────────────────────────────────────────────────────
 
-    def get_limits(self) -> dict:
+    def get_limits(self) -> UploadLimits:
         """This key's per-task ceilings (``GET /v1/limits``) — a pure read.
 
         Limits vary by plan, so pre-flight against this rather than hard-coding
@@ -1200,7 +1253,7 @@ class HyperAPIClient:
             body = resp.json()
             if not isinstance(body, dict):
                 raise TypeError(f"body is {type(body).__name__}, expected object")
-            return body
+            return coerce(UploadLimits, body)
         except (json.JSONDecodeError, ValueError, TypeError) as e:
             raise HyperAPIError(
                 f"Malformed limits response: {e}",
@@ -1311,7 +1364,7 @@ class HyperAPIClient:
         ``data`` carries extra form fields beyond ``document_key`` (e.g. redact's
         ``pii_config``), sent in the form body alongside ``document_key``.
 
-        The op always uploads via the presigned-S3 flow: the API has no
+        The op always uploads via the upload-URL flow: the API has no
         direct-upload path and only accepts a ``document_key``. ``use_presigned``
         is retained for backward compatibility; ``use_presigned=False`` emits a
         ``DeprecationWarning`` and falls back to the presigned flow.
@@ -1439,9 +1492,14 @@ class HyperAPIClient:
 
     # ── Polling ──────────────────────────────────────────────────────────
 
-    def get_job(self, job_id: str) -> dict:
+    def get_job(self, job_id: str) -> JobEnvelope:
         """Single-shot poll. No retry, no waiting. Raises on 4xx; returns the
-        raw envelope on 200 (``{status, result?, error?, ...}``)."""
+        job envelope (``status``, ``result`` when completed, ``error`` when
+        failed, ...) as a :class:`~hyperapi.types.JobEnvelope`."""
+        return coerce(JobEnvelope, self._get_job_raw(job_id))
+
+    def _get_job_raw(self, job_id: str) -> dict:
+        """``GET /v1/jobs/{id}`` as the decoded JSON object (the poll loops use this)."""
         headers = self._get_headers()
         request_id = headers["X-Request-ID"]
 
@@ -1486,7 +1544,7 @@ class HyperAPIClient:
         *,
         limit: int = 20,
         source: str | None = None,
-    ) -> list[dict]:
+    ) -> list[RecentJob]:
         """List the org's recent jobs (summary rows, newest first).
 
         Args:
@@ -1551,7 +1609,7 @@ class HyperAPIClient:
             jobs = resp.json()["jobs"]
             if not isinstance(jobs, list):
                 raise TypeError(f"'jobs' is {type(jobs).__name__}, expected list")
-            return jobs
+            return [coerce(RecentJob, j) for j in jobs]
         except (json.JSONDecodeError, ValueError, KeyError, TypeError) as e:
             raise HyperAPIError(
                 f"Malformed recent-jobs response: {e}",
@@ -1661,7 +1719,7 @@ class HyperAPIClient:
     ) -> dict:
         """One job poll with the transient-retry policy of :meth:`_retry_transient`."""
         return self._retry_transient(
-            lambda: self.get_job(job_id),
+            lambda: self._get_job_raw(job_id),
             kind="Job",
             ident=job_id,
             deadline=deadline,
@@ -1674,7 +1732,7 @@ class HyperAPIClient:
         *,
         timeout: float | None = None,
         interval: float | None = None,
-    ) -> dict:
+    ) -> HyperAPIModel:
         """Poll a job until it completes, fails, or the timeout elapses.
 
         Args:
@@ -1762,7 +1820,7 @@ class HyperAPIClient:
                 # `.get("result")` never hits None (a bare `["result"]` still
                 # KeyErrors, but never the old None TypeError). Matches wait_for_jobs.
                 res = envelope.get("result")
-                return res if isinstance(res, dict) else {}
+                return _typed_result(op, res)
             if status == "failed":
                 raise self._exception_for_failed_job(op, envelope, job_id)
 
@@ -1787,7 +1845,7 @@ class HyperAPIClient:
         *,
         timeout: float | None = None,
         interval: float | None = None,
-    ) -> list[dict]:
+    ) -> list[HyperAPIModel]:
         """Poll multiple jobs concurrently (round-robin).
 
         Returns the results in the same order as ``jobs``. Single shared
@@ -1844,7 +1902,7 @@ class HyperAPIClient:
                     # which carries status/timing/receipt fields); coerce a
                     # missing/null result to {} to preserve list position.
                     res = envelope.get("result")
-                    results[idx] = res if isinstance(res, dict) else {}
+                    results[idx] = _typed_result(jobs_list[idx].op, res)
                 elif status == "failed":
                     raise self._exception_for_failed_job(
                         jobs_list[idx].op, envelope, jobs_list[idx].job_id
@@ -1995,12 +2053,10 @@ class HyperAPIClient:
         ``"A"``. ``result["result"]["metadata"]["groups_profile"]`` reports the
         profile applied.
 
-        ``force_refresh=True`` re-runs OCR instead of returning the stored
-        result. Parse results are cached as OCR output, so what this
-        bypasses is the OCR output itself, for 24 hours. Without it a retry
-        after a bad parse returns the same bad parse for the rest of the day.
-        Covers both ``mode="fast"`` and ``mode="advanced"``, which sit in
-        separate cache namespaces. A forced run is billed at full price where
+        ``force_refresh=True`` re-runs the parse instead of returning a stored
+        result from the last 24 hours. Without it a retry after a bad parse
+        returns the same bad parse for the rest of the day. Covers both
+        ``mode="fast"`` and ``mode="advanced"``. A forced run is billed at full price where
         a cached one costs nothing, so send it only when the caller explicitly
         asked to re-run.
 
@@ -2066,7 +2122,7 @@ class HyperAPIClient:
         (template-driven — see ``schema`` below). For auto-detecting Advanced
         extraction, use :py:meth:`submit_extract_advanced`.
 
-        ``parse_mode`` explicitly selects the OCR engine, independent of
+        ``parse_mode`` explicitly selects the parse mode, independent of
         ``category``: ``"fast"`` (fast text extraction) or
         ``"advanced"`` (advanced layout-aware parsing for dense tables/forms —
         higher accuracy, slower, costs more; Plus plan or higher). Omit it
@@ -2140,7 +2196,7 @@ class HyperAPIClient:
         fields, everything else schema-less grounded extraction. Returns the same
         envelope shape as :py:meth:`submit_extract`.
 
-        ``parse_mode`` selects the OCR engine (``"fast"``/``"advanced"``,
+        ``parse_mode`` selects the parse mode (``"fast"``/``"advanced"``,
         same meaning as :py:meth:`submit_extract`).
 
         ``force_refresh=True`` reprocesses instead of returning the stored
@@ -2368,12 +2424,12 @@ class HyperAPIClient:
         metadata: dict | None = None,
         estimated_pages_per_doc: int = 1,
         idempotency_key: str | None = None,
-    ) -> dict:
+    ) -> BatchCreateResponse:
         """Submit a batch of already-uploaded documents for async processing.
 
         Returns immediately with ``{batch_id, status, total_items}``; the work
-        runs on spare capacity. Poll :meth:`get_batch` (or :meth:`wait_for_batch`)
-        for per-document results (each result lands in S3, keyed by ``doc_index``).
+        runs in the background. Poll :meth:`get_batch` (or :meth:`wait_for_batch`)
+        for per-document results (keyed by ``doc_index``).
 
         Args:
             endpoint: One of ``/v1/parse``, ``/v1/extract``,
@@ -2386,8 +2442,7 @@ class HyperAPIClient:
                 ``advanced`` runs layout-aware parsing. Advanced parse may not
                 be available for batch on your plan: the API then rejects the
                 batch with a ``400`` or ``403`` whose message says why. Batch
-                advanced parse runs on the lowest-priority lane, yielding to
-                interactive traffic, so it may take longer under load (24h SLA).
+                advanced parse may take longer under load (24h SLA).
                 Ignored by non-``/v1/parse`` endpoints.
             webhook_url: Optional completion webhook (delivered when available).
             metadata: Optional caller-supplied key/value tags stored with the
@@ -2410,12 +2465,15 @@ class HyperAPIClient:
         if metadata is not None:
             body["metadata"] = metadata
         extra = {"Idempotency-Key": idempotency_key} if idempotency_key else None
-        return self._batch_request(
-            "POST",
-            "/v1/batch",
-            json_body=body,
-            extra_headers=extra,
-            required=("batch_id",),
+        return coerce(
+            BatchCreateResponse,
+            self._batch_request(
+                "POST",
+                "/v1/batch",
+                json_body=body,
+                extra_headers=extra,
+                required=("batch_id",),
+            ),
         )
 
     def create_batch_from_files(
@@ -2424,31 +2482,40 @@ class HyperAPIClient:
         endpoint: str,
         file_paths: list[str | Path],
         **kwargs,
-    ) -> dict:
+    ) -> BatchCreateResponse:
         """Upload each file (presigned flow) then :meth:`create_batch`."""
         document_keys = [self.upload_document(p) for p in file_paths]
         return self.create_batch(
             endpoint=endpoint, document_keys=document_keys, **kwargs
         )
 
-    def get_batch(self, batch_id: str, *, limit: int = 200, offset: int = 0) -> dict:
+    def get_batch(
+        self, batch_id: str, *, limit: int = 200, offset: int = 0
+    ) -> BatchStatusResponse:
         """Batch status: ``{status, counts, items:[{doc_index, status, ...}]}``."""
+        return coerce(
+            BatchStatusResponse, self._get_batch_raw(batch_id, limit=limit, offset=offset)
+        )
+
+    def _get_batch_raw(self, batch_id: str, *, limit: int = 200, offset: int = 0) -> dict:
         return self._batch_request(
             "GET",
             f"/v1/batch/{_path_id(batch_id, name='batch_id')}",
             params={"limit": limit, "offset": offset},
         )
 
-    def list_batches(self, *, limit: int = 50, offset: int = 0) -> dict:
+    def list_batches(self, *, limit: int = 50, offset: int = 0) -> BatchListResponse:
         """List the org's batches, newest first."""
-        return self._batch_request(
-            "GET", "/v1/batch", params={"limit": limit, "offset": offset}
+        return coerce(
+            BatchListResponse,
+            self._batch_request("GET", "/v1/batch", params={"limit": limit, "offset": offset}),
         )
 
-    def cancel_batch(self, batch_id: str) -> dict:
+    def cancel_batch(self, batch_id: str) -> BatchStatusResponse:
         """Cancel a batch — stops queued items; in-flight items finish."""
-        return self._batch_request(
-            "DELETE", f"/v1/batch/{_path_id(batch_id, name='batch_id')}"
+        return coerce(
+            BatchStatusResponse,
+            self._batch_request("DELETE", f"/v1/batch/{_path_id(batch_id, name='batch_id')}"),
         )
 
     def wait_for_batch(
@@ -2457,7 +2524,7 @@ class HyperAPIClient:
         *,
         timeout: float = 3600.0,
         poll_interval: float = 5.0,
-    ) -> dict:
+    ) -> BatchStatusResponse:
         """Poll :meth:`get_batch` until the batch reaches a terminal state.
 
         Raises :class:`JobTimeoutError` if ``timeout`` elapses (the batch keeps
@@ -2468,7 +2535,7 @@ class HyperAPIClient:
         while True:
             try:
                 status = self._retry_transient(
-                    lambda: self.get_batch(batch_id),
+                    lambda: self._get_batch_raw(batch_id),
                     kind="Batch",
                     ident=batch_id,
                     deadline=deadline,
@@ -2489,7 +2556,7 @@ class HyperAPIClient:
                 time.sleep(wait)
                 continue
             if status.get("status") in self._BATCH_TERMINAL:
-                return status
+                return coerce(BatchStatusResponse, status)
             if time.monotonic() >= deadline:
                 raise JobTimeoutError(
                     f"Batch {batch_id} did not complete within {timeout}s.",
@@ -2515,7 +2582,7 @@ class HyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> dict:
+    ) -> ParseResponse:
         """Parse a document using OCR. Submits asynchronously and polls until done.
 
         The returned dict is the response envelope; the parse payload is nested
@@ -2564,7 +2631,7 @@ class HyperAPIClient:
                 See :py:meth:`submit_parse`.
             force_refresh: Re-run OCR instead of returning the cached result
                 (results are cached for 24 hours). See :py:meth:`submit_parse`.
-            use_presigned: Use the presigned-S3 upload flow (default True).
+            use_presigned: Use the upload-URL flow (default True).
             poll_timeout: Override the constructor's poll_timeout for this call.
             poll_interval: Override the constructor's poll_interval for this call.
 
@@ -2606,7 +2673,7 @@ class HyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> dict:
+    ) -> ExtractResponse:
         """Extract structured data from a document.
 
         Submits asynchronously and polls until done. Bypasses any edge-timeout
@@ -2665,7 +2732,7 @@ class HyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> dict:
+    ) -> ExtractResponse:
         """Advanced extraction — auto-detects the document type, no ``category``.
 
         Invoice-family documents use the built-in invoice and receipt fields;
@@ -2692,7 +2759,7 @@ class HyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> dict:
+    ) -> ClassifyResponse:
         """Classify a document type (invoice, contract, receipt, etc.).
 
         ``options`` customizes the classifier (see :py:meth:`submit_classify`
@@ -2730,7 +2797,7 @@ class HyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> dict:
+    ) -> SplitResponse:
         """Split a multi-document PDF into individual document segments.
 
         ``options`` customizes the splitter (see :py:meth:`submit_split`):
@@ -2766,7 +2833,7 @@ class HyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> dict:
+    ) -> RedactResponse:
         """Redact or deidentify PII in a document. Submits async + polls until done.
 
 
@@ -2862,8 +2929,7 @@ class HyperAPIClient:
         partial = _partial_path(path)
         try:
             # Presigned URLs carry their own SigV4 signature — send no API-key headers.
-            # Redirects are followed (S3 answers a cross-region GET with a 307 to the
-            # regional endpoint), each hop checked for https before it is requested.
+            # Redirects are followed (storage can answer with a redirect), each hop checked for https before it is requested.
             with _stream_presigned_get(self._client, url, base_url=self.base_url) as resp:
                 _check_download_reply(
                     resp, path, base_url=self.base_url, max_page_bytes=max_page_bytes
@@ -2891,13 +2957,13 @@ class HyperAPIClient:
         image_path: str | Path | None = None,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> dict:
+    ) -> ProcessResult:
         """Parse and extract in one call.
 
         Uploads the document once, then submits the parse and extract legs
         back-to-back (two sequential POSTs from the SDK). The platform runs
         the two legs concurrently on the server, reusing the shared
-        ``document_key`` so OCR is computed once, so total wall-clock time
+        ``document_key``, so total wall-clock time
         ≈ max(parse, extract) + a small polling overhead, not their sum.
         Polls both jobs round-robin via ``wait_for_jobs``.
 
@@ -2929,10 +2995,10 @@ class HyperAPIClient:
             interval=poll_interval,
         )
         parse_result, extract_result = results
-        return {
-            "ocr": _parse_ocr_text(parse_result),
-            "data": extract_result if isinstance(extract_result, dict) else {},
-        }
+        return ProcessResult(
+            ocr=_parse_ocr_text(parse_result),
+            data=extract_result if isinstance(extract_result, HyperAPIModel) else GenericResponse(),
+        )
 
     # ── Lifecycle ────────────────────────────────────────────────────────
 

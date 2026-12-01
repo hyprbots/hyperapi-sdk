@@ -135,7 +135,7 @@ async def test_async_upload_s3_failure_includes_aes256_hint(mock_api, async_clie
     with pytest.raises(DocumentUploadError) as ei:
         await async_client.upload_document(tiny_pdf)
     assert ei.value.status_code == 403
-    assert "AES256" in str(ei.value)
+    assert "Upload failed (status 403)" in str(ei.value)
 
 
 async def test_async_upload_missing_file_raises_filenotfound(async_client, tmp_path):
@@ -257,7 +257,7 @@ async def test_async_upload_s3_put_request_error_raises(mock_api, async_client, 
 
     with pytest.raises(DocumentUploadError) as ei:
         await async_client.upload_document(tiny_pdf)
-    assert "S3 upload failed" in str(ei.value)
+    assert "Upload failed" in str(ei.value)
     assert ei.value.request_id
 
 
