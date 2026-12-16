@@ -2283,17 +2283,18 @@ class HyperAPIClient:
         the remaining sub-fields (``identifier_patterns``, ``binding_patterns``,
         ``heuristics``, ``examples``) are optional.
 
-        With ``mode="agentic"`` the splitter takes two options:
+        With ``mode="agentic"`` the splitter takes one of two options.
         ``domain`` selects a curated set of splitting rules for that kind of
-        bundle and takes precedence. For US tax returns (IRS and state forms,
-        schedules and supporting statements) use
-        ``options={"domain": "us_tax_returns"}``.
+        bundle. For US tax returns (IRS and state forms, schedules and
+        supporting statements) use ``options={"domain": "us_tax_returns"}``.
         ``document_definition`` is a plain-language rule of your own (what
-        counts as one document, which kinds to expect), used when no
-        ``domain`` is given and ignored when one is. With neither, general
-        rules apply. An unknown ``domain`` is rejected with the list of
-        available ones. ``custom_domain_guidelines``, ``segment_classes`` and
-        ``extend_segment_classes`` apply to ``mode="default"`` only.
+        counts as one document, which kinds to expect). With neither, general
+        rules apply. Send one or the other: a request with both is rejected
+        with ``INVALID_OPTIONS`` (HTTP 422; for a submitted job, the job fails
+        with that ``status_code`` and ``error_code``). An unknown ``domain`` is
+        rejected the same way, with the list of available ones, and so are
+        ``custom_domain_guidelines``, ``segment_classes`` and
+        ``extend_segment_classes``, which apply to ``mode="default"`` only.
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None
