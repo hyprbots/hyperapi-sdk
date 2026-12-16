@@ -1,0 +1,155 @@
+{
+  "status": "success",
+  "request_id": "aeff2779-65f7-4921-806b-9b7dcb3b695e",
+  "task": "split",
+  "model_used": "HyperLM",
+  "cached": false,
+  "result": {
+    "version": "split-nested/1",
+    "total_pages": 7,
+    "documents": [
+      {
+        "id": "D1",
+        "class": "business letter",
+        "class_listed": null,
+        "start_page": 1,
+        "end_page": 2,
+        "own_pages": [
+          1,
+          2
+        ],
+        "depth": 0,
+        "parent": null,
+        "identifiers": "Example Co., letter dated 2026-11-24",
+        "evidence": {
+          "start": "strong: first page of stream; business letter with date, addressee, salutation",
+          "relation": null
+        },
+        "relation": null,
+        "linked_to": [],
+        "documents": []
+      },
+      {
+        "id": "D2",
+        "class": "account statement",
+        "class_listed": null,
+        "start_page": 3,
+        "end_page": 7,
+        "own_pages": [
+          3,
+          4,
+          5,
+          6
+        ],
+        "depth": 0,
+        "parent": null,
+        "identifiers": "Example Co., letter dated 2026-11-24",
+        "evidence": {
+          "start": "strong: Identifier Shift to account ****4417; statement title, \"Page 1 of 5\"",
+          "relation": "different issuer and subject; no shared reference with D1"
+        },
+        "relation": "unrelated",
+        "linked_to": [],
+        "documents": [
+          {
+            "id": "D2.1",
+            "class": "attachment",
+            "class_listed": null,
+            "start_page": 7,
+            "end_page": 7,
+            "own_pages": [
+              7
+            ],
+            "depth": 1,
+            "parent": "D2",
+            "identifiers": null,
+            "evidence": {
+              "start": null
+            },
+            "documents": []
+          }
+        ]
+      }
+    ],
+    "cases": [
+      [
+        "D1"
+      ],
+      [
+        "D2"
+      ]
+    ],
+    "pages": [
+      {
+        "page": 1,
+        "document": "D1",
+        "role": "letter opening",
+        "repaired": false
+      },
+      {
+        "page": 2,
+        "document": "D1",
+        "role": "letter closing and signature",
+        "repaired": false
+      },
+      {
+        "page": 3,
+        "document": "D2",
+        "role": "statement summary",
+        "repaired": false
+      },
+      {
+        "page": 4,
+        "document": "D2",
+        "role": "transaction detail",
+        "repaired": false
+      },
+      {
+        "page": 5,
+        "document": "D2",
+        "role": "transaction detail continued",
+        "repaired": false
+      },
+      {
+        "page": 6,
+        "document": "D2",
+        "role": "transactions end, closing balance",
+        "repaired": false
+      }
+    ],
+    "warnings": [
+      {
+        "code": "include_not_applied",
+        "option": "include.trace",
+        "reason": "not available for API requests"
+      }
+    ],
+    "metadata": {
+      "mode": "quick",
+      "model_reasoning": {
+        "requested": "off",
+        "applied": "off"
+      },
+      "windows": 2,
+      "failed_windows": 0,
+      "repaired_pages": 0,
+      "page_slips": 0,
+      "truncated_windows": 0,
+      "quick_fallback_windows": 0,
+      "usage": {
+        "input_tokens": 19716,
+        "output_tokens": 3546
+      },
+      "seconds": 25.69
+    }
+  },
+  "ocr_text": "\u2026",
+  "duration_ms": 25722,
+  "metadata": {
+    "pages": 20,
+    "source": "document_key",
+    "filename": "bundle.pdf",
+    "file_size": 18973
+  },
+  "dashboard_url": "https://apis.hyperbots.com/dashboard/playground"
+}

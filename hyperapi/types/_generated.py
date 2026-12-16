@@ -10,6 +10,59 @@ from hyperapi.types._base import HyperAPIModel
 from pydantic import ConfigDict, Field
 
 
+class AgenticSegment(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    start_page: int
+    """
+    1-based, inclusive.
+    """
+    end_page: int
+    """
+    1-based, inclusive.
+    """
+    split_label: Optional[str] = None
+    """
+    Always `document`.
+    """
+    confidence: Optional[float] = None
+    """
+    0-1.
+    """
+    sub_documents: Optional[list_aliased[dict[str, Any]]] = None
+
+
+class AgenticSplitResponse(HyperAPIModel):
+    """
+    Reply of /v1/split?mode=agentic (sync, or a completed split job).
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    status: Literal["success"]
+    request_id: str
+    task: Literal["split"]
+    model_used: str
+    cached: bool
+    result: Union[AgenticSplitResult, SplitNotRequired]
+    ocr_text: Optional[str] = None
+    duration_ms: int
+    metadata: ResponseMetadata
+    dashboard_url: Optional[str] = None
+
+
+class AgenticSplitResult(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    segmentation: Segmentation1
+    segments: Optional[list_aliased[dict[str, Any]]] = None
+    page_count: Optional[int] = None
+    metadata: Optional[Metadata] = None
+
+
 class AsyncJobAccepted(HyperAPIModel):
     """
     Returned (HTTP 200) by every inference endpoint when the request sends `X-Async: true`.
@@ -610,6 +663,8 @@ class JobEnvelope(HyperAPIModel):
             ExtractResponse,
             ClassifyResponse,
             SplitResponse,
+            NestedSplitResponse,
+            AgenticSplitResponse,
             RedactResponse,
         ]
     ]
@@ -718,6 +773,134 @@ class Link(HyperAPIModel):
     from_: Optional[str] = Field(None, alias="from")
     to: Optional[str] = None
     decision: Optional[str] = None
+
+
+class Metadata(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    version: Optional[str] = None
+    """
+    Reply shape version, `split-agentic/1`.
+    """
+
+
+class NestedDocument(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    id: str
+    """
+    `D1`, `D2`; a contained document adds its position: `D1.2`.
+    """
+    class_: str = Field(..., alias="class")
+    """
+    What the document is.
+    """
+    class_listed: Optional[bool] = None
+    """
+    True when `class` is one of the caller's `options.classes`; null when none were sent.
+    """
+    start_page: int
+    """
+    1-based, inclusive; includes contained documents.
+    """
+    end_page: int
+    """
+    1-based, inclusive; includes contained documents.
+    """
+    own_pages: Optional[list_aliased[int]] = None
+    """
+    Pages of this document itself, without its contained documents.
+    """
+    depth: Optional[int] = None
+    """
+    0 for a top-level document.
+    """
+    parent: Optional[str] = None
+    identifiers: Optional[str] = None
+    """
+    Names, numbers and dates that identify the document.
+    """
+    evidence: Optional[dict[str, Any]] = None
+    relation: Optional[str] = None
+    """
+    Top-level documents only.
+    """
+    linked_to: Optional[list_aliased[str]] = None
+    """
+    Top-level documents only; ids of related top-level documents.
+    """
+    documents: list_aliased[NestedDocument]
+
+
+class NestedPage(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    page: Optional[int] = None
+    document: Optional[str] = None
+    """
+    Id of the document that owns the page.
+    """
+    role: Optional[str] = None
+    repaired: Optional[bool] = None
+
+
+class NestedSplitMetadata(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    mode: Optional[str] = None
+    """
+    `quick` or `thorough`.
+    """
+
+
+class NestedSplitResponse(HyperAPIModel):
+    """
+    Reply of /v1/split?mode=nested (sync, or a completed split job).
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    status: Literal["success"]
+    request_id: str
+    task: Literal["split"]
+    model_used: str
+    cached: bool
+    result: Union[NestedSplitResult, SplitNotRequired]
+    ocr_text: Optional[str] = None
+    duration_ms: int
+    metadata: ResponseMetadata
+    dashboard_url: Optional[str] = None
+
+
+class NestedSplitResult(HyperAPIModel):
+    """
+    Documents as a tree. A document can contain documents (an attachment, an enclosed form).
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    version: str
+    """
+    Reply shape version, `split-nested/1`.
+    """
+    total_pages: int
+    documents: list_aliased[NestedDocument]
+    cases: list_aliased[list_aliased[str]]
+    """
+    Groups of top-level document ids that belong together (for example a letter and the form it refers to).
+    """
+    pages: Optional[list_aliased[NestedPage]] = None
+    """
+    One entry per page; only with `options.include` containing `pages`.
+    """
+    warnings: Optional[list_aliased[SplitWarning]] = None
+    metadata: Optional[NestedSplitMetadata] = None
 
 
 class PageDimensions(HyperAPIModel):
@@ -1090,6 +1273,13 @@ class Segmentation(HyperAPIModel):
     splits: list_aliased[SplitSegment]
 
 
+class Segmentation1(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    splits: list_aliased[AgenticSegment]
+
+
 class SplitNotRequired(HyperAPIModel):
     model_config = ConfigDict(
         extra="allow",
@@ -1125,7 +1315,7 @@ class SplitResult(HyperAPIModel):
     segmentation: Segmentation
     metadata: dict[str, Any]
     """
-    Currently always empty.
+    `version` (`split-legacy/1`) and `warnings`.
     """
 
 
@@ -1144,10 +1334,18 @@ class SplitSegment(HyperAPIModel):
     """
     confidence: Optional[Union[int, float]]
     """
-    0-10.
+    0-10; null in default mode.
     """
     identifying_features: Optional[str]
     sub_documents: list_aliased[SubDocument]
+
+
+class SplitWarning(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    code: str
+    reason: Optional[str] = None
 
 
 class StructuredPage(HyperAPIModel):
@@ -1362,3 +1560,6 @@ class UploadResponse(HyperAPIModel):
     Seconds the upload_url stays valid.
     """
     limits: Optional[UploadLimits]
+
+
+NestedDocument.model_rebuild()
