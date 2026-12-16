@@ -59,6 +59,10 @@ doc_type = client.classify("doc.pdf").result["document_type"]
 split = client.split("binder.pdf").result
 splits = split["segmentation"]["splits"] if "segmentation" in split else []   # a single document needs no split
 
+# agentic splitter: a curated domain (US tax returns), or your own rule as document_definition
+split = client.split("return.pdf", mode="agentic", options={"domain": "us_tax_returns"}).result
+split = client.split("binder.pdf", mode="agentic", options={"document_definition": "One document per invoice."}).result
+
 masked = client.redact("contract.pdf")
 print(masked.result["summary"])                 # {"PERSON_NAME": 2, "EMAIL": 1, ...}
 ```
