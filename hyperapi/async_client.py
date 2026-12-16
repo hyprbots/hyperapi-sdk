@@ -1467,13 +1467,38 @@ class AsyncHyperAPIClient:
     ) -> Job:
         """Submit a split job asynchronously and return immediately.
 
-        ``options`` is an optional dict of splitter knobs, sent as a JSON
-        form field and validated server-side: ``use_thinking``,
+        ``mode`` picks the splitter: ``"default"``, ``"nested"`` or
+        ``"agentic"`` (see :py:meth:`split` for what each returns). An unknown
+        value runs ``"default"``. The returned :class:`Job` records the mode,
+        so :py:meth:`wait_for_job` returns that mode's reply model. This
+        method never retries a busy refusal; :py:meth:`split` does.
+
+        With ``mode="nested"``, ``options`` takes ``mode`` (``"quick"``, the
+        default, or ``"thorough"``, slower), ``instructions``, ``classes`` and
+        ``include`` (``["pages"]`` adds one entry per page); see
+        :class:`~hyperapi.types.NestedSplitOptions`.
+
+        With ``mode="default"``, ``options`` is an optional dict of splitter
+        knobs, sent as a JSON form field and validated server-side:
+        ``use_thinking`` (True: the slower, more careful path),
         ``segment_classes``, ``extend_segment_classes``, and
         ``custom_domain_guidelines`` — a nested object whose ``domain_name``
         sub-field is **required** when ``custom_domain_guidelines`` is given;
         the remaining sub-fields (``identifier_patterns``, ``binding_patterns``,
         ``heuristics``, ``examples``) are optional.
+
+        With ``mode="agentic"`` the splitter takes one of two options.
+        ``domain`` selects a curated set of splitting rules for that kind of
+        bundle. For US tax returns (IRS and state forms, schedules and
+        supporting statements) use ``options={"domain": "us_tax_returns"}``.
+        ``document_definition`` is a plain-language rule of your own (what
+        counts as one document, which kinds to expect). With neither, general
+        rules apply. Send one or the other: a request with both is rejected
+        with ``INVALID_OPTIONS`` (HTTP 422; for a submitted job, the job fails
+        with that ``status_code`` and ``error_code``). An unknown ``domain`` is
+        rejected the same way, with the list of available ones, and so are
+        ``custom_domain_guidelines``, ``segment_classes`` and
+        ``extend_segment_classes``, which apply to ``mode="default"`` only.
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None
@@ -2071,19 +2096,48 @@ class AsyncHyperAPIClient:
         poll_interval: float | None = None,
         busy_retries: int = 2,
     ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse:
-        """Split a multi-document PDF into individual document segments.
+        """Split a multi-document file into its documents.
 
-        ``options`` customizes the splitter (see :py:meth:`submit_split`):
-        ``use_thinking``, ``segment_classes``, ``extend_segment_classes``,
-        and ``custom_domain_guidelines`` (its ``domain_name`` sub-field is
-        required when the object is supplied).
+        ``mode`` picks the splitter; each mode returns its own model:
 
-        Returns:
-            Response envelope. The detected parts are at
-            ``result["result"]["segmentation"]["splits"]`` — a list where each
-            item has ``split_label``, ``start_page``, ``end_page``,
-            ``confidence``, and ``sub_documents``. (Note the ``segmentation``
-            wrapper: this is one level deeper than the other operations' payloads.)
+        - ``"default"`` → :class:`~hyperapi.types.SplitResponse`. The parts
+          are at ``result["result"]["segmentation"]["splits"]`` (one level
+          deeper than the other operations' payloads); each has
+          ``split_label``, ``start_page``, ``end_page``, ``confidence``
+          (``None`` in this mode) and ``sub_documents``.
+        - ``"nested"`` → :class:`~hyperapi.types.NestedSplitResponse`. A tree
+          of documents at ``result["result"]["documents"]``. Each node has an
+          ``id`` (``"D1"``; ``"D1.2"`` is the second child of ``"D1"``), a
+          ``class`` (``class_`` as an attribute), ``class_listed`` (True when
+          ``class`` is one of the ``classes`` you sent), its pages and its
+          child ``documents``. ``cases`` groups top-level documents that
+          belong to each other.
+        - ``"agentic"`` → :class:`~hyperapi.types.AgenticSplitResponse`. The
+          same ``segmentation.splits`` list as ``"default"``, with a
+          ``confidence`` from 0 to 1, and ``page_count``. At most 120 pages.
+
+        An unknown ``mode`` runs ``"default"``.
+
+        ``options`` depends on the mode (see :py:meth:`submit_split`):
+        :class:`~hyperapi.types.DefaultSplitOptions`,
+        :class:`~hyperapi.types.NestedSplitOptions` or
+        :class:`~hyperapi.types.AgenticSplitOptions`. A plain ``dict`` works too.
+
+        The agentic splitter runs a few jobs at a time and answers busy when
+        it is full. ``split()`` then waits the ``retry_after`` the API sends
+        and submits again, up to ``busy_retries`` times (default 2), within
+        ``poll_timeout``. A refused job is not billed. Pass
+        ``busy_retries=0`` to get the error at once.
+
+        Raises:
+            SplitInvalidOptionsError: The API refused ``options`` (422). Also
+                an :class:`InvalidOptionsError`.
+            SplitDocumentTooLargeError: The document is over the page or size
+                limit (413). Also a :class:`DocumentTooLargeError`.
+            SplitServiceBusyError: Still busy after ``busy_retries``. Also a
+                :class:`ServiceBusyError`; see its ``retry_after``.
+            SplitError: Any other failure. Each error above is also a
+                ``SplitError``.
         """
         budget = poll_timeout if poll_timeout is not None else self._poll_timeout
         start = time.monotonic()

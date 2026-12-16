@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hyperapi-sdk"
-version = "0.8.0"
+version = "0.9.0"
 description = "HyperAPI Python SDK - Document intelligence APIs (parse, extract, classify, split, redact)"
 readme = "README.md"
 requires-python = ">=3.9"

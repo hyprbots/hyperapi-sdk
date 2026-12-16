@@ -41,7 +41,7 @@ Every call takes a file path, uploads the file and waits for the result.
 | `extract(file, category=None, schema=None)` | Structured fields. `category="financial"` for invoices and receipts; `schema=` to define your own output shape. | `ExtractResponse` |
 | `extract_advanced(file)` | Structured fields; detects the document type for you. | `ExtractResponse` |
 | `classify(file, options=None)` | The document type. | `ClassifyResponse` |
-| `split(file, options=None)` | Splits a multi-document file into its documents. | `SplitResponse` |
+| `split(file, mode="default", options=None)` | Splits a multi-document file into its documents. `mode="nested"` returns a tree of documents; `mode="agentic"` follows a rule set or your own definition. See [Split modes](#split-modes). | `SplitResponse`, `NestedSplitResponse` or `AgenticSplitResponse` |
 | `redact(file, mode="redact")` | Masks personal data; `mode="deidentify"` replaces it with synthetic values. | `RedactResponse` |
 | `process(file)` | Parse and extract in one call. | `ProcessResult` |
 
@@ -59,11 +59,56 @@ doc_type = client.classify("doc.pdf").result["document_type"]
 split = client.split("binder.pdf").result
 splits = split["segmentation"]["splits"] if "segmentation" in split else []   # a single document needs no split
 
+# agentic splitter: a curated domain (US tax returns), or your own rule as document_definition
+split = client.split("return.pdf", mode="agentic", options={"domain": "us_tax_returns"}).result
+split = client.split("binder.pdf", mode="agentic", options={"document_definition": "One document per invoice."}).result
+
 masked = client.redact("contract.pdf")
 print(masked.result["summary"])                 # {"PERSON_NAME": 2, "EMAIL": 1, ...}
 ```
 
 `schema` takes a `dict`, a JSON string, or a `pathlib.Path` to a JSON file.
+
+## Split modes
+
+`split()` has three modes. Each returns its own model, and type checkers see
+which one from the `mode` you pass.
+
+| `mode` | Returns | What you get |
+|---|---|---|
+| `"default"` | `SplitResponse` | A flat list of parts at `result["segmentation"]["splits"]`. `confidence` is `None`. |
+| `"nested"` | `NestedSplitResponse` | A tree of documents: each node has an `id` (`D1`, and `D1.2` for the second child of `D1`), a `class`, its pages and its child `documents`. `cases` groups documents that belong to each other. |
+| `"agentic"` | `AgenticSplitResponse` | The same flat list as `"default"`, with a `confidence` from 0 to 1. At most 120 pages. |
+
+```python
+parts = client.split("bundle.pdf")                                                   # default
+tree = client.split("bundle.pdf", mode="nested", options={"mode": "thorough"})
+returns = client.split("returns.pdf", mode="agentic", options={"domain": "us_tax_returns"})
+
+for doc in tree.result.documents:
+    print(doc.id, doc.class_, doc.start_page, doc.end_page)
+```
+
+Options per mode (plain dicts, or the `TypedDict`s in `hyperapi.types`):
+
+- **`default`** (`DefaultSplitOptions`): `use_thinking` (`True` is the slower,
+  more careful path), `segment_classes`, `extend_segment_classes`,
+  `custom_domain_guidelines`.
+- **`nested`** (`NestedSplitOptions`): `mode` — `"quick"` (default) or
+  `"thorough"` (slower); `instructions`; `classes` (each node's `class_listed`
+  is `True` when its `class` is one of them); `include: ["pages"]` adds one
+  entry per page.
+- **`agentic`** (`AgenticSplitOptions`): `domain` (`"us_tax_returns"`) or
+  `document_definition` (your own rule in plain language), not both. Both, or
+  an option of another mode, gives `InvalidOptionsError` (422).
+
+An unknown `mode` runs `"default"`.
+
+The agentic splitter runs a few jobs at a time and answers busy when it is
+full. `split()` then waits the `retry_after` the API sends and submits again,
+up to `busy_retries` times (default 2) within `poll_timeout`. A refused job is
+not billed. `submit_split()` and `wait_for_job()` never retry; pass
+`busy_retries=0` to `split()` to get `ServiceBusyError` at once.
 
 ## Typed responses
 
@@ -164,6 +209,9 @@ Include the `request_id` when you contact support.
 | `RateLimitError` | Too many requests (429); see `retry_after` |
 | `DocumentUploadError` | The upload failed, the file is too large (413) or the type is not supported (415) |
 | `ParseError`, `ExtractError`, `ClassifyError`, `SplitError`, `RedactError` | The operation failed, or the document is over its page limit (413) |
+| `InvalidOptionsError` | The API refused the request's options (422). For split it is `SplitInvalidOptionsError`, also a `SplitError` |
+| `DocumentTooLargeError` | For split (`SplitDocumentTooLargeError`, also a `SplitError`): the document is over the page or size limit (413) |
+| `ServiceBusyError` | The service is at capacity (503); see `retry_after`. For split it is `SplitServiceBusyError`, also a `SplitError` |
 | `JobTimeoutError` | `poll_timeout` passed before the job finished |
 | `JobCancelledError` | The job was cancelled |
 

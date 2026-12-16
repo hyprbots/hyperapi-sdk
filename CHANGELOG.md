@@ -5,6 +5,41 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-16
+
+### Added
+
+- **Split modes.** `split(mode=...)` returns the model of its mode:
+  `"default"` → `SplitResponse`, `"nested"` → `NestedSplitResponse` (a tree of
+  documents with `cases`), `"agentic"` → `AgenticSplitResponse` (flat parts with
+  a 0–1 `confidence`; at most 120 pages). Overloads on the `mode` literal let
+  type checkers narrow the return type.
+- Option types per mode in `hyperapi.types`: `SplitMode`,
+  `DefaultSplitOptions`, `NestedSplitOptions`, `NestedSplitClass`,
+  `AgenticSplitOptions`. Plain dicts keep working.
+- `Job.mode`: `submit_split()` records the mode, so `wait_for_job(job)` returns
+  that mode's model. A job read by id alone is typed by the reply's version
+  marker.
+- New errors: `InvalidOptionsError` (422), `DocumentTooLargeError` (413) and
+  `ServiceBusyError` (503, with `retry_after`). For split they are raised as
+  `SplitInvalidOptionsError`, `SplitDocumentTooLargeError` and
+  `SplitServiceBusyError`, each also a `SplitError`.
+- `split(busy_retries=2)`: on a busy answer, `split()` waits `retry_after` and
+  submits again, within `poll_timeout`. A refused job is not billed.
+  `submit_split()` and `wait_for_job()` never retry.
+
+### Changed
+
+- A 413 on split raises `SplitDocumentTooLargeError` and a 422 with
+  `INVALID_OPTIONS` raises `SplitInvalidOptionsError`, in place of a plain
+  `SplitError`. Both are subclasses, so `except SplitError` still catches
+  them; only code that checks `type(e) is SplitError` sees the difference.
+- Docs: with `mode="agentic"`, a request with both `domain` and
+  `document_definition`, or with an option of `mode="default"`, is rejected
+  with `INVALID_OPTIONS` (422); it is not ignored.
+- New direct dependency: `typing_extensions>=4.6.1` (already installed with
+  pydantic).
+
 ## [0.8.0] - 2026-12-01
 
 ### Added
