@@ -33,6 +33,23 @@ class AgenticSegment(HyperAPIModel):
     sub_documents: Optional[list_aliased[dict[str, Any]]] = None
 
 
+class AgenticSegmentation(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    splits: list_aliased[AgenticSegment]
+
+
+class AgenticSplitMetadata(HyperAPIModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    version: Optional[str] = None
+    """
+    Reply shape version, `split-agentic/1`.
+    """
+
+
 class AgenticSplitResponse(HyperAPIModel):
     """
     Reply of /v1/split?mode=agentic (sync, or a completed split job).
@@ -57,10 +74,10 @@ class AgenticSplitResult(HyperAPIModel):
     model_config = ConfigDict(
         extra="allow",
     )
-    segmentation: Segmentation1
+    segmentation: AgenticSegmentation
     segments: Optional[list_aliased[dict[str, Any]]] = None
     page_count: Optional[int] = None
-    metadata: Optional[Metadata] = None
+    metadata: Optional[AgenticSplitMetadata] = None
 
 
 class AsyncJobAccepted(HyperAPIModel):
@@ -775,16 +792,6 @@ class Link(HyperAPIModel):
     decision: Optional[str] = None
 
 
-class Metadata(HyperAPIModel):
-    model_config = ConfigDict(
-        extra="allow",
-    )
-    version: Optional[str] = None
-    """
-    Reply shape version, `split-agentic/1`.
-    """
-
-
 class NestedDocument(HyperAPIModel):
     model_config = ConfigDict(
         extra="allow",
@@ -1273,13 +1280,6 @@ class Segmentation(HyperAPIModel):
     splits: list_aliased[SplitSegment]
 
 
-class Segmentation1(HyperAPIModel):
-    model_config = ConfigDict(
-        extra="allow",
-    )
-    splits: list_aliased[AgenticSegment]
-
-
 class SplitNotRequired(HyperAPIModel):
     model_config = ConfigDict(
         extra="allow",
@@ -1334,7 +1334,7 @@ class SplitSegment(HyperAPIModel):
     """
     confidence: Optional[Union[int, float]]
     """
-    0-10; null in default mode.
+    Null in default mode (default splits are not scored).
     """
     identifying_features: Optional[str]
     sub_documents: list_aliased[SubDocument]

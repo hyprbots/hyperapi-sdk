@@ -54,8 +54,8 @@ async def test_async_submit_503_busy_reads_retry_after_header(mock_api, async_cl
     assert ei.value.retry_after == 30
 
 
-async def test_async_old_router_busy_job_is_plain_split_error(mock_api, async_client, tiny_pdf):
-    seed_failed(mock_api, "k7", "/v1/split", job_id="j7", error="queue full",
+async def test_async_busy_job_without_code_is_plain_split_error(mock_api, async_client, tiny_pdf):
+    seed_failed(mock_api, "k7", "/v1/split", job_id="j7", error="busy",
                 status_code=None, error_code=None, retry_after_seconds=None)
     with pytest.raises(SplitError) as ei:
         await async_client.split(tiny_pdf, mode="agentic")

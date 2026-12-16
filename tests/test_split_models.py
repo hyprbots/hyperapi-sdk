@@ -104,3 +104,23 @@ def test_job_envelope_picks_the_split_model(name, model):
     )
     assert isinstance(job, JobEnvelope)
     assert type(job.result) is model
+
+
+def test_default_split_options_types_match_the_api():
+    # segment_classes maps a label to {description, standalone}; extend_segment_classes is a flag
+    import typing_extensions
+
+    from hyperapi.types import DefaultSplitOptions
+
+    hints = typing_extensions.get_type_hints(DefaultSplitOptions)
+    assert hints["segment_classes"] == dict[str, dict]
+    assert hints["extend_segment_classes"] is bool
+
+
+def test_agentic_models_have_stable_public_names():
+    import hyperapi.types as t
+
+    assert "Metadata" not in t.__all__ and "Segmentation1" not in t.__all__
+    assert t.AgenticSplitResult.model_fields["segmentation"].annotation is t.AgenticSegmentation
+    assert "AgenticSplitMetadata" in t.__all__
+    assert "Segmentation" in t.__all__  # a 0.8.0 name; it stays

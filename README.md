@@ -78,22 +78,31 @@ which one from the `mode` you pass.
 |---|---|---|
 | `"default"` | `SplitResponse` | A flat list of parts at `result["segmentation"]["splits"]`. `confidence` is `None`. |
 | `"nested"` | `NestedSplitResponse` | A tree of documents: each node has an `id` (`D1`, and `D1.2` for the second child of `D1`), a `class`, its pages and its child `documents`. `cases` groups documents that belong to each other. |
-| `"agentic"` | `AgenticSplitResponse` | The same flat list as `"default"`, with a `confidence` from 0 to 1. At most 120 pages. |
+| `"agentic"` | `AgenticSplitResponse` | A flat list in the `"default"` shape: `split_label` is usually `"document"`, and `confidence` is 0 to 1 (`None` when there is no score). At most 120 pages. |
 
 ```python
+from hyperapi.types import NestedSplitResult
+
 parts = client.split("bundle.pdf")                                                   # default
 tree = client.split("bundle.pdf", mode="nested", options={"mode": "thorough"})
 returns = client.split("returns.pdf", mode="agentic", options={"domain": "us_tax_returns"})
 
-for doc in tree.result.documents:
-    print(doc.id, doc.class_, doc.start_page, doc.end_page)
+if isinstance(tree.result, NestedSplitResult):        # a one-page document needs no split
+    for doc in tree.result.documents:
+        print(doc.id, doc.class_, doc.start_page, doc.end_page)
 ```
+
+A one-page document needs no split. In every mode, `result["result"].get("not_required")`
+is then `True`.
 
 Options per mode (plain dicts, or the `TypedDict`s in `hyperapi.types`):
 
 - **`default`** (`DefaultSplitOptions`): `use_thinking` (`True` is the slower,
-  more careful path), `segment_classes`, `extend_segment_classes`,
-  `custom_domain_guidelines`.
+  more careful path; omitted or `False` the quick path), `segment_classes`
+  (label → `{"description": ..., "standalone": ...}`), `extend_segment_classes`
+  (bool), `custom_domain_guidelines`. Today `extend_segment_classes`,
+  `standalone` and `custom_domain_guidelines.examples` are accepted but not
+  applied; the reply lists them in `result["metadata"]["warnings"]`.
 - **`nested`** (`NestedSplitOptions`): `mode` — `"quick"` (default) or
   `"thorough"` (slower); `instructions`; `classes` (each node's `class_listed`
   is `True` when its `class` is one of them); `include: ["pages"]` adds one
@@ -106,8 +115,8 @@ An unknown `mode` runs `"default"`.
 
 The agentic splitter runs a few jobs at a time and answers busy when it is
 full. `split()` then waits the `retry_after` the API sends and submits again,
-up to `busy_retries` times (default 2) within `poll_timeout`. A refused job is
-not billed. `submit_split()` and `wait_for_job()` never retry; pass
+up to `busy_retries` times (default 2), when at least 15 s of `poll_timeout` is
+left after the wait. A refused job is not billed. `submit_split()` and `wait_for_job()` never retry; pass
 `busy_retries=0` to `split()` to get `ServiceBusyError` at once.
 
 ## Typed responses
@@ -209,9 +218,9 @@ Include the `request_id` when you contact support.
 | `RateLimitError` | Too many requests (429); see `retry_after` |
 | `DocumentUploadError` | The upload failed, the file is too large (413) or the type is not supported (415) |
 | `ParseError`, `ExtractError`, `ClassifyError`, `SplitError`, `RedactError` | The operation failed, or the document is over its page limit (413) |
-| `InvalidOptionsError` | The API refused the request's options (422). For split it is `SplitInvalidOptionsError`, also a `SplitError` |
-| `DocumentTooLargeError` | For split (`SplitDocumentTooLargeError`, also a `SplitError`): the document is over the page or size limit (413) |
-| `ServiceBusyError` | The service is at capacity (503); see `retry_after`. For split it is `SplitServiceBusyError`, also a `SplitError` |
+| `InvalidOptionsError` | Split only: the API refused the options (422). Raised as `SplitInvalidOptionsError`, also a `SplitError` |
+| `DocumentTooLargeError` | Split only: the document is over the page or size limit (413). Raised as `SplitDocumentTooLargeError`, also a `SplitError` |
+| `ServiceBusyError` | Split only: the service is at capacity (503); see `retry_after`. Raised as `SplitServiceBusyError`, also a `SplitError` |
 | `JobTimeoutError` | `poll_timeout` passed before the job finished |
 | `JobCancelledError` | The job was cancelled |
 

@@ -85,9 +85,9 @@ def test_busy_error_survives_pickle():
     assert type(back) is SplitServiceBusyError and back.retry_after == 30 and back.code == "BACKEND_SATURATED"
 
 
-def test_old_router_busy_job_is_plain_split_error(mock_api, client, tiny_pdf):
+def test_busy_job_without_code_is_plain_split_error(mock_api, client, tiny_pdf):
     submit = seed_failed(mock_api, "k7", "/v1/split", job_id="j7",
-                         error="Wrapper service split:agentic queue full after 2 retries: {}",
+                         error="busy",
                          status_code=None, error_code=None, retry_after_seconds=None)
     with pytest.raises(SplitError) as ei:
         client.split(tiny_pdf, mode="agentic")

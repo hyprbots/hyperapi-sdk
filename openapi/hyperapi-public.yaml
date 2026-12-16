@@ -1905,7 +1905,7 @@ components:
           - integer
           - number
           - 'null'
-          description: 0-10; null in default mode.
+          description: Null in default mode (default splits are not scored).
         identifying_features:
           type:
           - string
@@ -2140,15 +2140,7 @@ components:
       - segmentation
       properties:
         segmentation:
-          type: object
-          additionalProperties: true
-          required:
-          - splits
-          properties:
-            splits:
-              type: array
-              items:
-                $ref: '#/components/schemas/AgenticSegment'
+          $ref: '#/components/schemas/AgenticSegmentation'
         segments:
           type: array
           items:
@@ -2157,12 +2149,24 @@ components:
         page_count:
           type: integer
         metadata:
-          type: object
-          additionalProperties: true
-          properties:
-            version:
-              type: string
-              description: Reply shape version, `split-agentic/1`.
+          $ref: '#/components/schemas/AgenticSplitMetadata'
+    AgenticSegmentation:
+      type: object
+      additionalProperties: true
+      required:
+      - splits
+      properties:
+        splits:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgenticSegment'
+    AgenticSplitMetadata:
+      type: object
+      additionalProperties: true
+      properties:
+        version:
+          type: string
+          description: Reply shape version, `split-agentic/1`.
     AgenticSegment:
       type: object
       additionalProperties: true

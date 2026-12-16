@@ -32,9 +32,15 @@ class DefaultSplitOptions(TypedDict, total=False):
 
     use_thinking: bool
     """True: the slower, more careful path. Omitted or False: the quick path."""
-    segment_classes: list[str]
-    extend_segment_classes: list[str]
+    segment_classes: dict[str, dict]
+    """Class label -> ``{"description": str, "standalone": bool}``. ``standalone`` is
+    accepted but not applied today (the reply lists it in ``result.metadata.warnings``)."""
+    extend_segment_classes: bool
+    """Accepted but not applied today (listed in ``result.metadata.warnings``)."""
     custom_domain_guidelines: dict
+    """``domain_name`` (required) and optional ``identifier_patterns``,
+    ``binding_patterns``, ``heuristics`` and ``examples`` (``examples`` is accepted
+    but not applied today)."""
 
 
 class NestedSplitClass(TypedDict, total=False):

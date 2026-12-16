@@ -12,7 +12,7 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Split modes.** `split(mode=...)` returns the model of its mode:
   `"default"` → `SplitResponse`, `"nested"` → `NestedSplitResponse` (a tree of
   documents with `cases`), `"agentic"` → `AgenticSplitResponse` (flat parts with
-  a 0–1 `confidence`; at most 120 pages). Overloads on the `mode` literal let
+  a 0–1 `confidence`, or `None` when there is no score; at most 120 pages). Overloads on the `mode` literal let
   type checkers narrow the return type.
 - Option types per mode in `hyperapi.types`: `SplitMode`,
   `DefaultSplitOptions`, `NestedSplitOptions`, `NestedSplitClass`,
@@ -20,12 +20,14 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Job.mode`: `submit_split()` records the mode, so `wait_for_job(job)` returns
   that mode's model. A job read by id alone is typed by the reply's version
   marker.
-- New errors: `InvalidOptionsError` (422), `DocumentTooLargeError` (413) and
-  `ServiceBusyError` (503, with `retry_after`). For split they are raised as
+- New errors for split: `InvalidOptionsError` (422), `DocumentTooLargeError`
+  (413) and `ServiceBusyError` (503, with `retry_after`), raised as
   `SplitInvalidOptionsError`, `SplitDocumentTooLargeError` and
-  `SplitServiceBusyError`, each also a `SplitError`.
+  `SplitServiceBusyError`, each also a `SplitError`. Other operations raise
+  their own error classes as before.
 - `split(busy_retries=2)`: on a busy answer, `split()` waits `retry_after` and
-  submits again, within `poll_timeout`. A refused job is not billed.
+  submits again, when at least 15 s of `poll_timeout` is left after the wait.
+  A refused job is not billed.
   `submit_split()` and `wait_for_job()` never retry.
 
 ### Changed
@@ -39,6 +41,10 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with `INVALID_OPTIONS` (422); it is not ignored.
 - New direct dependency: `typing_extensions>=4.6.1` (already installed with
   pydantic).
+- Docs for `mode="default"`: `segment_classes` maps a label to
+  `{description, standalone}`; `extend_segment_classes` is a bool. Today
+  `extend_segment_classes`, `standalone` and `custom_domain_guidelines.examples`
+  are accepted but not applied (the reply lists them in `metadata.warnings`).
 
 ## [0.8.0] - 2026-12-01
 

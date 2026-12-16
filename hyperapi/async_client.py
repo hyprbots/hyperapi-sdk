@@ -1480,8 +1480,9 @@ class AsyncHyperAPIClient:
 
         With ``mode="default"``, ``options`` is an optional dict of splitter
         knobs, sent as a JSON form field and validated server-side:
-        ``use_thinking`` (True: the slower, more careful path),
-        ``segment_classes``, ``extend_segment_classes``, and
+        ``use_thinking`` (True: the slower, more careful path; omitted or
+        False: the quick path), ``segment_classes`` (label -> ``{description,
+        standalone}``), ``extend_segment_classes`` (bool), and
         ``custom_domain_guidelines`` — a nested object whose ``domain_name``
         sub-field is **required** when ``custom_domain_guidelines`` is given;
         the remaining sub-fields (``identifier_patterns``, ``binding_patterns``,
@@ -2112,11 +2113,15 @@ class AsyncHyperAPIClient:
           ``class`` is one of the ``classes`` you sent), its pages and its
           child ``documents``. ``cases`` groups top-level documents that
           belong to each other.
-        - ``"agentic"`` → :class:`~hyperapi.types.AgenticSplitResponse`. The
-          same ``segmentation.splits`` list as ``"default"``, with a
-          ``confidence`` from 0 to 1, and ``page_count``. At most 120 pages.
+        - ``"agentic"`` → :class:`~hyperapi.types.AgenticSplitResponse`. A
+          ``segmentation.splits`` list in the ``"default"`` shape, where
+          ``split_label`` is usually ``"document"`` and ``confidence`` is 0 to
+          1 (``None`` when there is no score), and ``page_count``. At most 120
+          pages.
 
-        An unknown ``mode`` runs ``"default"``.
+        An unknown ``mode`` runs ``"default"``. A one-page document needs no
+        split: in every mode, ``result["result"].get("not_required")`` is then
+        True.
 
         ``options`` depends on the mode (see :py:meth:`submit_split`):
         :class:`~hyperapi.types.DefaultSplitOptions`,
@@ -2125,8 +2130,9 @@ class AsyncHyperAPIClient:
 
         The agentic splitter runs a few jobs at a time and answers busy when
         it is full. ``split()`` then waits the ``retry_after`` the API sends
-        and submits again, up to ``busy_retries`` times (default 2), within
-        ``poll_timeout``. A refused job is not billed. Pass
+        and submits again, up to ``busy_retries`` times (default 2), when at
+        least 15 s of ``poll_timeout`` is left after the wait. A refused job is
+        not billed. Pass
         ``busy_retries=0`` to get the error at once.
 
         Raises:

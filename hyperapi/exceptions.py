@@ -248,20 +248,26 @@ class RedactError(HyperAPIError):
 class InvalidOptionsError(HyperAPIError):
     """The API refused the request's options (HTTP 422, ``code == "INVALID_OPTIONS"``).
 
-    The message says what to change. Sending the same request again gives the
-    same answer.
+    Raised for split (as :class:`SplitInvalidOptionsError`); other operations
+    raise their own error class for a 422. The message says what to change.
+    Sending the same request again gives the same answer.
     """
 
 
 class DocumentTooLargeError(HyperAPIError):
-    """The document exceeds the operation's page or size limit (HTTP 413)."""
+    """The document exceeds the page or size limit (HTTP 413).
+
+    Raised for split (as :class:`SplitDocumentTooLargeError`); other operations
+    raise their own error class for a 413.
+    """
 
 
 class ServiceBusyError(HyperAPIError):
     """The service is at capacity (HTTP 503, ``code == "BACKEND_SATURATED"``).
 
-    Send the request again after ``retry_after`` seconds. ``split()`` does this
-    itself (see its ``busy_retries``). A refused request is not billed.
+    Raised for split (as :class:`SplitServiceBusyError`). Send the request
+    again after ``retry_after`` seconds; ``split()`` does this itself (see its
+    ``busy_retries``). A refused request is not billed.
 
     Attributes:
         retry_after: Seconds to wait before sending the request again, when the

@@ -50,7 +50,7 @@ def slept(monkeypatch):
 
 async def test_async_split_retries_busy_then_succeeds(mock_api, async_client, tiny_pdf, slept):
     submit = _seed_jobs(mock_api, {"j1": _busy_job("j1", 1), "j2": _done("j2")})
-    r = await async_client.split(tiny_pdf, mode="agentic")
+    r = await async_client.split(tiny_pdf, mode="agentic", poll_timeout=60)
     assert isinstance(r, AgenticSplitResponse)
     assert submit.call_count == 2 and 1 in slept
 
@@ -58,7 +58,7 @@ async def test_async_split_retries_busy_then_succeeds(mock_api, async_client, ti
 async def test_async_split_gives_up_after_busy_retries(mock_api, async_client, tiny_pdf, slept):
     submit = _seed_jobs(mock_api, {f"j{i}": _busy_job(f"j{i}", 1) for i in (1, 2, 3)})
     with pytest.raises(SplitServiceBusyError):
-        await async_client.split(tiny_pdf, mode="agentic")
+        await async_client.split(tiny_pdf, mode="agentic", poll_timeout=60)
     assert submit.call_count == 3
 
 
@@ -86,3 +86,11 @@ async def test_async_invalid_options_is_not_retried(mock_api, async_client, tiny
     with pytest.raises(SplitInvalidOptionsError):
         await async_client.split(tiny_pdf, mode="agentic")
     assert submit.call_count == 1
+
+
+async def test_async_busy_retry_needs_time_left_after_the_wait(mock_api, async_client, tiny_pdf, slept):
+    # waiting 10 s of a 20 s budget leaves too little for a new job to finish: raise busy instead
+    submit = _seed_jobs(mock_api, {"j1": _busy_job("j1", 10), "j2": _done("j2")})
+    with pytest.raises(SplitServiceBusyError):
+        await async_client.split(tiny_pdf, mode="agentic", poll_timeout=20)
+    assert submit.call_count == 1 and 10 not in slept

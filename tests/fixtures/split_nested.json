@@ -1,6 +1,6 @@
 {
   "status": "success",
-  "request_id": "aeff2779-65f7-4921-806b-9b7dcb3b695e",
+  "request_id": "36f57799-ae0e-42e6-858a-945df7a365d3",
   "task": "split",
   "model_used": "HyperLM",
   "cached": false,
@@ -119,28 +119,14 @@
     ],
     "warnings": [
       {
-        "code": "include_not_applied",
-        "option": "include.trace",
-        "reason": "not available for API requests"
+        "code": "option_adjusted",
+        "option": "instructions",
+        "reason": "cut to fit the length limit"
       }
     ],
     "metadata": {
       "mode": "quick",
-      "model_reasoning": {
-        "requested": "off",
-        "applied": "off"
-      },
-      "windows": 2,
-      "failed_windows": 0,
-      "repaired_pages": 0,
-      "page_slips": 0,
-      "truncated_windows": 0,
-      "quick_fallback_windows": 0,
-      "usage": {
-        "input_tokens": 19716,
-        "output_tokens": 3546
-      },
-      "seconds": 25.69
+      "seconds": 25.7
     }
   },
   "ocr_text": "\u2026",

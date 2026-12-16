@@ -46,7 +46,7 @@ def slept(monkeypatch):
 
 def test_split_retries_busy_then_succeeds(mock_api, client, tiny_pdf, slept):
     submit = _seed_jobs(mock_api, {"j1": _busy_job("j1", 1), "j2": _done("j2")})
-    r = client.split(tiny_pdf, mode="agentic")
+    r = client.split(tiny_pdf, mode="agentic", poll_timeout=60)
     assert isinstance(r, AgenticSplitResponse)
     assert submit.call_count == 2 and 1 in slept
 
@@ -59,14 +59,14 @@ def test_split_retries_a_busy_submit(mock_api, client, tiny_pdf, slept):
         httpx.Response(202, json={"job_id": "j2", "status": "pending", "poll_url": "/v1/jobs/j2"}),
     ])
     mock_api.get("/v1/jobs/j2").mock(return_value=_done("j2"))
-    assert isinstance(client.split(tiny_pdf, mode="agentic"), AgenticSplitResponse)
+    assert isinstance(client.split(tiny_pdf, mode="agentic", poll_timeout=60), AgenticSplitResponse)
     assert submit.call_count == 2 and 2 in slept
 
 
 def test_split_gives_up_after_busy_retries(mock_api, client, tiny_pdf, slept):
     submit = _seed_jobs(mock_api, {f"j{i}": _busy_job(f"j{i}", 1) for i in (1, 2, 3)})
     with pytest.raises(SplitServiceBusyError):
-        client.split(tiny_pdf, mode="agentic")
+        client.split(tiny_pdf, mode="agentic", poll_timeout=60)
     assert submit.call_count == 3
 
 
@@ -108,3 +108,11 @@ def test_submit_split_and_wait_never_retry(mock_api, client, tiny_pdf, slept):
     with pytest.raises(SplitServiceBusyError):
         client.wait_for_job(job)
     assert submit.call_count == 1
+
+
+def test_busy_retry_needs_time_left_after_the_wait(mock_api, client, tiny_pdf, slept):
+    # waiting 10 s of a 20 s budget leaves too little for a new job to finish: raise busy instead
+    submit = _seed_jobs(mock_api, {"j1": _busy_job("j1", 10), "j2": _done("j2")})
+    with pytest.raises(SplitServiceBusyError):
+        client.split(tiny_pdf, mode="agentic", poll_timeout=20)
+    assert submit.call_count == 1 and 10 not in slept
