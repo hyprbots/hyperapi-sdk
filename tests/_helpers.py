@@ -14,8 +14,8 @@ def load_fixture(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text())
 
 
-def seed(mock_api, key, op_endpoint, *, job_id, result):
-    """Seed upload, a 202 submit on `op_endpoint`, and a completed job carrying `result`."""
+def seed_upload(mock_api, key):
+    """Seed the upload-URL request and the file PUT for document `key`."""
     mock_api.post("/v1/documents/upload").mock(
         return_value=httpx.Response(200, json={
             "document_key": key,
@@ -24,6 +24,11 @@ def seed(mock_api, key, op_endpoint, *, job_id, result):
         }),
     )
     mock_api.put(f"https://s3.local/{key}?sig=x").mock(return_value=httpx.Response(200))
+
+
+def seed(mock_api, key, op_endpoint, *, job_id, result):
+    """Seed upload, a 202 submit on `op_endpoint`, and a completed job carrying `result`."""
+    seed_upload(mock_api, key)
     submit = mock_api.post(op_endpoint).mock(
         return_value=httpx.Response(202, json={
             "job_id": job_id, "status": "pending", "poll_url": f"/v1/jobs/{job_id}",
@@ -44,3 +49,19 @@ def seed_completed_job(mock_api, job_id, result):
             "status": "completed", "result": result, "request_id": "req-x",
         }),
     )
+
+
+def seed_failed(mock_api, key, op_endpoint, *, job_id, **fields):
+    """Seed upload, a 202 submit, and a failed job whose record carries `fields`."""
+    seed_upload(mock_api, key)
+    submit = mock_api.post(op_endpoint).mock(
+        return_value=httpx.Response(202, json={
+            "job_id": job_id, "status": "pending", "poll_url": f"/v1/jobs/{job_id}",
+        }),
+    )
+    mock_api.get(f"/v1/jobs/{job_id}").mock(
+        return_value=httpx.Response(200, json={
+            "job_id": job_id, "status": "failed", "request_id": "req-x", "result": None, **fields,
+        }),
+    )
+    return submit

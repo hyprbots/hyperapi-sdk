@@ -127,8 +127,14 @@ def _exception_samples():
     yield exc_mod.JobTimeoutError("late", job_id="j1", elapsed_s=1.5, **common)
     yield exc_mod.JobCancelledError("gone", job_id="j2", **common)
     for name in ("AuthenticationError", "ParseError", "ExtractError", "ClassifyError",
-                 "SplitError", "RedactError", "DocumentUploadError"):
+                 "SplitError", "RedactError", "DocumentUploadError",
+                 "InvalidOptionsError", "DocumentTooLargeError",
+                 "SplitInvalidOptionsError", "SplitDocumentTooLargeError"):
         yield getattr(exc_mod, name)("msg", 418, "req-1", code="c", details={"d": 2})
+    for name in ("ServiceBusyError", "SplitServiceBusyError"):
+        yield getattr(exc_mod, name)(
+            "busy", 503, "req-1", retry_after=30, code="BACKEND_SATURATED", details=None
+        )
 
 
 def test_every_exception_class_is_covered():

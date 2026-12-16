@@ -84,7 +84,11 @@ from .exceptions import (
     ParseError,
     RateLimitError,
     RedactError,
+    ServiceBusyError,
+    SplitDocumentTooLargeError,
     SplitError,
+    SplitInvalidOptionsError,
+    SplitServiceBusyError,
     _strip_api_key,
 )
 
@@ -618,6 +622,47 @@ def _typed_result(op: str, res: Any, mode: str | None = None) -> HyperAPIModel:
         return coerce(_split_model_for(res, mode if op == "split" else None), res)
     model = _OP_MODELS.get(op) or _TASK_MODELS.get(str(res.get("task")))
     return coerce(model or GenericResponse, res)
+
+
+# ── Typed split errors ──────────────────────────────────────────────────────
+
+
+def _typed_error(
+    error_cls: type,
+    message: str,
+    *,
+    status_code: int | None,
+    request_id: str | None,
+    code: str | None = None,
+    details: dict | None = None,
+    retry_after: int | None = None,
+) -> HyperAPIError:
+    """The exception for a refused request or a failed job of one operation.
+
+    For split (``error_cls is SplitError``), the API's code or a 413 picks a
+    narrower class that is still a :class:`SplitError`. Every other operation,
+    and every other split failure, gets ``error_cls`` exactly as before.
+    """
+    cls = error_cls
+    if error_cls is SplitError:
+        if code == "INVALID_OPTIONS":
+            cls = SplitInvalidOptionsError
+        elif code == "PAYLOAD_TOO_LARGE" or status_code == 413:
+            cls = SplitDocumentTooLargeError
+        elif code == "BACKEND_SATURATED":
+            cls = SplitServiceBusyError
+    if issubclass(cls, ServiceBusyError):
+        return cls(
+            message, status_code, request_id,
+            retry_after=retry_after, code=code, details=details,
+        )
+    return cls(message, status_code=status_code, request_id=request_id, code=code, details=details)
+
+
+def _retry_after_header(response: httpx.Response) -> int | None:
+    """The reply's ``Retry-After`` seconds, or None when it sends none."""
+    value = response.headers.get("Retry-After")
+    return _parse_retry_after(value) if value else None
 
 
 def _plain(value: Any) -> Any:
@@ -1350,7 +1395,8 @@ class HyperAPIClient:
                 if error_cls is DocumentUploadError
                 else f"Document exceeds the page or size limit for {op_name}"
             )
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(resp, fallback),
                 status_code=413,
                 request_id=rid,
@@ -1452,10 +1498,12 @@ class HyperAPIClient:
             response, request_id=request_id, error_cls=error_cls, op_name=op_name
         )
         if response.status_code not in (200, 202):
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(response, f"{op_name} submission failed"),
                 status_code=response.status_code,
                 request_id=_request_id_of(response, request_id),
+                retry_after=_retry_after_header(response),
                 **_error_fields(response),
             )
 
@@ -1498,10 +1546,12 @@ class HyperAPIClient:
             response, request_id=request_id, error_cls=error_cls, op_name=op_name
         )
         if response.status_code not in (200, 202):
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(response, f"{op_name} submission failed"),
                 status_code=response.status_code,
                 request_id=_request_id_of(response, request_id),
+                retry_after=_retry_after_header(response),
                 **_error_fields(response),
             )
 
@@ -1995,13 +2045,15 @@ class HyperAPIClient:
         status_code = envelope.get("status_code")
         message = f"(HTTP {status_code}) {raw}" if status_code else raw
         cls = _OP_TO_ERROR.get(op, HyperAPIError)
-        return cls(
+        code = envelope.get("error_code")
+        retry_after = envelope.get("retry_after_seconds")
+        return _typed_error(
+            cls,
             message,
             status_code=status_code,
             request_id=envelope.get("request_id"),
-            code=envelope.get("error_code")
-            if isinstance(envelope.get("error_code"), str)
-            else None,
+            code=code if isinstance(code, str) else None,
+            retry_after=retry_after if isinstance(retry_after, int) else None,
         )
 
     # ── Public submit_<op> methods ───────────────────────────────────────

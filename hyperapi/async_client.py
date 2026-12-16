@@ -90,6 +90,8 @@ from .client import (
     _check_page_cap,
     _check_server_url,
     _typed_result,
+    _typed_error,
+    _retry_after_header,
     _next_presigned_hop,
     _clean_api_key,
     _download_transport_error,
@@ -535,7 +537,8 @@ class AsyncHyperAPIClient:
                 if error_cls is DocumentUploadError
                 else f"Document exceeds the page or size limit for {op_name}"
             )
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(resp, fallback),
                 status_code=413,
                 request_id=rid,
@@ -639,10 +642,12 @@ class AsyncHyperAPIClient:
             response, request_id=request_id, error_cls=error_cls, op_name=op_name
         )
         if response.status_code not in (200, 202):
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(response, f"{op_name} submission failed"),
                 status_code=response.status_code,
                 request_id=_request_id_of(response, request_id),
+                retry_after=_retry_after_header(response),
                 **_error_fields(response),
             )
 
@@ -685,10 +690,12 @@ class AsyncHyperAPIClient:
             response, request_id=request_id, error_cls=error_cls, op_name=op_name
         )
         if response.status_code not in (200, 202):
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(response, f"{op_name} submission failed"),
                 status_code=response.status_code,
                 request_id=_request_id_of(response, request_id),
+                retry_after=_retry_after_header(response),
                 **_error_fields(response),
             )
 
@@ -1133,13 +1140,15 @@ class AsyncHyperAPIClient:
         status_code = envelope.get("status_code")
         message = f"(HTTP {status_code}) {raw}" if status_code else raw
         cls = _OP_TO_ERROR.get(op, HyperAPIError)
-        return cls(
+        code = envelope.get("error_code")
+        retry_after = envelope.get("retry_after_seconds")
+        return _typed_error(
+            cls,
             message,
             status_code=status_code,
             request_id=envelope.get("request_id"),
-            code=envelope.get("error_code")
-            if isinstance(envelope.get("error_code"), str)
-            else None,
+            code=code if isinstance(code, str) else None,
+            retry_after=retry_after if isinstance(retry_after, int) else None,
         )
 
     # ── Public submit_<op> methods ───────────────────────────────────────

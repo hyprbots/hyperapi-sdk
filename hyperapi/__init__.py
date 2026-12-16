@@ -21,6 +21,12 @@ from .exceptions import (
     RateLimitError,
     RedactError,
     SplitError,
+    InvalidOptionsError,
+    DocumentTooLargeError,
+    ServiceBusyError,
+    SplitInvalidOptionsError,
+    SplitDocumentTooLargeError,
+    SplitServiceBusyError,
 )
 
 __version__ = "0.8.0"
@@ -42,6 +48,12 @@ __all__ = [
     "ExtractError",
     "ClassifyError",
     "SplitError",
+    "InvalidOptionsError",
+    "DocumentTooLargeError",
+    "ServiceBusyError",
+    "SplitInvalidOptionsError",
+    "SplitDocumentTooLargeError",
+    "SplitServiceBusyError",
     "RedactError",
     "DocumentUploadError",
     "__version__",
