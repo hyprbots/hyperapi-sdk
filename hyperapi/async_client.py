@@ -1453,6 +1453,12 @@ class AsyncHyperAPIClient:
         sub-field is **required** when ``custom_domain_guidelines`` is given;
         the remaining sub-fields (``identifier_patterns``, ``binding_patterns``,
         ``heuristics``, ``examples``) are optional.
+
+        With ``mode="agentic"`` the splitter reads one plain-language rule,
+        ``options={"document_definition": "..."}``: what counts as one
+        document, and the kinds of document to expect. Prefer it to
+        ``custom_domain_guidelines`` and ``segment_classes``: without a rule
+        the agentic splitter tends to split too often.
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None
