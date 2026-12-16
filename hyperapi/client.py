@@ -2283,11 +2283,17 @@ class HyperAPIClient:
         the remaining sub-fields (``identifier_patterns``, ``binding_patterns``,
         ``heuristics``, ``examples``) are optional.
 
-        With ``mode="agentic"`` the splitter reads one plain-language rule,
-        ``options={"document_definition": "..."}``: what counts as one
-        document, and the kinds of document to expect. Prefer it to
-        ``custom_domain_guidelines`` and ``segment_classes``: without a rule
-        the agentic splitter tends to split too often.
+        With ``mode="agentic"`` the splitter takes two options:
+        ``domain`` selects a curated set of splitting rules for that kind of
+        bundle and takes precedence. For US tax returns (IRS and state forms,
+        schedules and supporting statements) use
+        ``options={"domain": "us_tax_returns"}``.
+        ``document_definition`` is a plain-language rule of your own (what
+        counts as one document, which kinds to expect), used when no
+        ``domain`` is given and ignored when one is. With neither, general
+        rules apply. An unknown ``domain`` is rejected with the list of
+        available ones. ``custom_domain_guidelines``, ``segment_classes`` and
+        ``extend_segment_classes`` apply to ``mode="default"`` only.
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None
