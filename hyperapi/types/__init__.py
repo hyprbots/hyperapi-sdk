@@ -78,12 +78,24 @@ from ._generated import (
     UploadRequest,
     UploadResponse,
 )
-from ._sdk import ProcessResult
+from ._sdk import (
+    ProcessResult,
+    SplitMode,
+    DefaultSplitOptions,
+    NestedSplitClass,
+    NestedSplitOptions,
+    AgenticSplitOptions,
+)
 
 __all__ = [
     "HyperAPIModel",
     "GenericResponse",
     "ProcessResult",
+    "SplitMode",
+    "DefaultSplitOptions",
+    "NestedSplitClass",
+    "NestedSplitOptions",
+    "AgenticSplitOptions",
     "AgenticSegment",
     "AgenticSplitResponse",
     "AgenticSplitResult",

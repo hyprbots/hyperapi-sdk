@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Literal
+
+from typing_extensions import overload
 from collections.abc import Callable, Iterable
 from urllib.parse import quote
 
@@ -52,15 +54,21 @@ from .types import (
     BatchCreateResponse,
     BatchListResponse,
     BatchStatusResponse,
+    AgenticSplitOptions,
+    AgenticSplitResponse,
     ClassifyResponse,
+    DefaultSplitOptions,
     ExtractResponse,
     GenericResponse,
     HyperAPIModel,
     JobEnvelope,
+    NestedSplitOptions,
+    NestedSplitResponse,
     ParseResponse,
     ProcessResult,
     RecentJob,
     RedactResponse,
+    SplitMode,
     SplitResponse,
     UploadLimits,
 )
@@ -280,6 +288,7 @@ class Job:
     poll_url: str
     op: str  # "parse" | "extract" | "classify" | "split" | "redact"
     submitted_at: float = field(default_factory=time.monotonic)
+    mode: str | None = None  # the mode a split job was submitted with; picks its reply model
 
 
 # ── Helpers (module-private) ────────────────────────────────────────────────
@@ -565,14 +574,48 @@ _TASK_MODELS: dict[str, type[HyperAPIModel]] = {
 }
 
 
-def _typed_result(op: str, res: Any) -> HyperAPIModel:
+# A split job's mode -> its reply model.
+_SPLIT_MODE_MODELS: dict[str, type[HyperAPIModel]] = {
+    "default": SplitResponse,
+    "nested": NestedSplitResponse,
+    "agentic": AgenticSplitResponse,
+}
+
+
+def _split_model_for(res: dict, mode: str | None) -> type[HyperAPIModel]:
+    """The reply model of a split job.
+
+    The mode the SDK submitted decides. Without one (a job fetched by bare id,
+    or an unknown mode string, which the API runs as ``default``), the reply's
+    own version marker decides; a reply without a marker keeps the 0.8.0
+    behaviour (``SplitResponse``, falling back to ``GenericResponse``).
+    """
+    model = _SPLIT_MODE_MODELS.get(mode or "")
+    if model is not None:
+        return model
+    inner = res.get("result")
+    if isinstance(inner, dict):
+        version = inner.get("version")
+        if isinstance(version, str) and version.startswith("split-nested/"):
+            return NestedSplitResponse
+        meta = inner.get("metadata")
+        meta_version = meta.get("version") if isinstance(meta, dict) else None
+        if isinstance(meta_version, str) and meta_version.startswith("split-agentic/"):
+            return AgenticSplitResponse
+    return SplitResponse
+
+
+def _typed_result(op: str, res: Any, mode: str | None = None) -> HyperAPIModel:
     """A completed job's reply as its operation's model.
 
     An empty or missing result stays an empty :class:`GenericResponse`
-    (equal to ``{}``), as it was an empty dict before.
+    (equal to ``{}``), as it was an empty dict before. A split reply is typed
+    by its mode (see :func:`_split_model_for`).
     """
     if not isinstance(res, dict) or not res:
         return GenericResponse()
+    if op == "split" or (op not in _OP_MODELS and res.get("task") == "split"):
+        return coerce(_split_model_for(res, mode if op == "split" else None), res)
     model = _OP_MODELS.get(op) or _TASK_MODELS.get(str(res.get("task")))
     return coerce(model or GenericResponse, res)
 
@@ -1765,6 +1808,7 @@ class HyperAPIClient:
         if isinstance(job, Job):
             job_id = job.job_id
             op = job.op
+            mode = job.mode
             # Use the Job's actual submission time so JobTimeoutError reports
             # total time-since-submit, not just the wait_for_job loop duration.
             # Useful when callers persist a Job and call wait_for_job later.
@@ -1772,6 +1816,7 @@ class HyperAPIClient:
         else:
             job_id = job
             op = "unknown"
+            mode = None
             start = time.monotonic()
 
         # Don't compute elapsed from `deadline - (timeout or self._poll_timeout)`
@@ -1820,7 +1865,7 @@ class HyperAPIClient:
                 # `.get("result")` never hits None (a bare `["result"]` still
                 # KeyErrors, but never the old None TypeError). Matches wait_for_jobs.
                 res = envelope.get("result")
-                return _typed_result(op, res)
+                return _typed_result(op, res, mode)
             if status == "failed":
                 raise self._exception_for_failed_job(op, envelope, job_id)
 
@@ -1902,7 +1947,7 @@ class HyperAPIClient:
                     # which carries status/timing/receipt fields); coerce a
                     # missing/null result to {} to preserve list position.
                     res = envelope.get("result")
-                    results[idx] = _typed_result(jobs_list[idx].op, res)
+                    results[idx] = _typed_result(jobs_list[idx].op, res, jobs_list[idx].mode)
                 elif status == "failed":
                     raise self._exception_for_failed_job(
                         jobs_list[idx].op, envelope, jobs_list[idx].job_id
@@ -2268,8 +2313,8 @@ class HyperAPIClient:
         self,
         file_path: str | Path,
         *,
-        mode: str = "default",
-        options: dict | None = None,
+        mode: SplitMode | str = "default",
+        options: DefaultSplitOptions | NestedSplitOptions | AgenticSplitOptions | dict | None = None,
         force_refresh: bool = False,
         use_presigned: bool = True,
     ) -> Job:
@@ -2285,7 +2330,7 @@ class HyperAPIClient:
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None
-        return self._submit_via_path(
+        job = self._submit_via_path(
             "/v1/split",
             "split",
             path,
@@ -2294,6 +2339,8 @@ class HyperAPIClient:
             force_refresh=force_refresh,
             use_presigned=use_presigned,
         )
+        job.mode = mode
+        return job
 
     def submit_redact(
         self,
@@ -2787,17 +2834,69 @@ class HyperAPIClient:
         )
         return self.wait_for_job(job, timeout=poll_timeout, interval=poll_interval)
 
+    @overload
     def split(
         self,
         file_path: str | Path,
         *,
-        mode: str = "default",
-        options: dict | None = None,
+        mode: Literal["default"] = ...,
+        options: DefaultSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> SplitResponse: ...
+
+    @overload
+    def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: Literal["nested"],
+        options: NestedSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> NestedSplitResponse: ...
+
+    @overload
+    def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: Literal["agentic"],
+        options: AgenticSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> AgenticSplitResponse: ...
+
+    @overload
+    def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: str,
+        options: dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse: ...
+
+    def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: SplitMode | str = "default",
+        options: DefaultSplitOptions | NestedSplitOptions | AgenticSplitOptions | dict | None = None,
         force_refresh: bool = False,
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> SplitResponse:
+    ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse:
         """Split a multi-document PDF into individual document segments.
 
         ``options`` customizes the splitter (see :py:meth:`submit_split`):

@@ -6,26 +6,7 @@ import pytest
 from hyperapi import ClassifyError, Job
 
 
-def _seed(mock_api, key, op_endpoint, *, job_id, result):
-    mock_api.post("/v1/documents/upload").mock(
-        return_value=httpx.Response(200, json={
-            "document_key": key,
-            "upload_url": f"https://s3.local/{key}?sig=x",
-            "expires_in": 600,
-        }),
-    )
-    mock_api.put(f"https://s3.local/{key}?sig=x").mock(return_value=httpx.Response(200))
-    submit = mock_api.post(op_endpoint).mock(
-        return_value=httpx.Response(202, json={
-            "job_id": job_id, "status": "pending", "poll_url": f"/v1/jobs/{job_id}",
-        }),
-    )
-    mock_api.get(f"/v1/jobs/{job_id}").mock(
-        return_value=httpx.Response(200, json={
-            "status": "completed", "result": result, "request_id": "req-x",
-        }),
-    )
-    return submit
+from tests._helpers import seed as _seed  # noqa: E402
 
 
 # ── classify ─────────────────────────────────────────────────────────────

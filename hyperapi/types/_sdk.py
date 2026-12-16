@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Optional, Union
 
+from typing_extensions import Literal, TypedDict
+
 from ._base import HyperAPIModel
 from ._coerce import GenericResponse
 from ._generated import ExtractResponse
@@ -16,3 +18,46 @@ class ProcessResult(HyperAPIModel):
     """The parse leg's OCR text (``None`` if the parse result carried none)."""
     data: Union[ExtractResponse, GenericResponse]
     """The extract leg's full reply; the fields are at ``data.result``."""
+
+
+# ── Split modes and their options ──────────────────────────────────────────
+
+SplitMode = Literal["default", "nested", "agentic"]
+"""The ``mode`` of :py:meth:`HyperAPIClient.split`. Each mode returns its own reply
+model: ``SplitResponse``, ``NestedSplitResponse`` or ``AgenticSplitResponse``."""
+
+
+class DefaultSplitOptions(TypedDict, total=False):
+    """``options`` for ``mode="default"``."""
+
+    use_thinking: bool
+    """True: the slower, more careful path. Omitted or False: the quick path."""
+    segment_classes: list[str]
+    extend_segment_classes: list[str]
+    custom_domain_guidelines: dict
+
+
+class NestedSplitClass(TypedDict, total=False):
+    """One entry of ``NestedSplitOptions.classes``."""
+
+    name: str
+    description: str
+    identifier_hint: str
+
+
+class NestedSplitOptions(TypedDict, total=False):
+    """``options`` for ``mode="nested"``."""
+
+    mode: Literal["quick", "thorough"]
+    """``quick`` (default) or ``thorough`` (slower)."""
+    instructions: str
+    classes: list[NestedSplitClass]
+    include: list[Literal["pages"]]
+    """``["pages"]`` adds one entry per page to the reply."""
+
+
+class AgenticSplitOptions(TypedDict, total=False):
+    """``options`` for ``mode="agentic"``: send ``domain`` or ``document_definition``, not both."""
+
+    domain: Literal["us_tax_returns"]
+    document_definition: str

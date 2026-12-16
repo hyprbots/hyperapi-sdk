@@ -62,7 +62,9 @@ import time
 import uuid
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from typing_extensions import overload
 from collections.abc import Awaitable, Callable, Iterable
 
 import httpx
@@ -112,15 +114,21 @@ from .types import (
     BatchCreateResponse,
     BatchListResponse,
     BatchStatusResponse,
+    AgenticSplitOptions,
+    AgenticSplitResponse,
     ClassifyResponse,
+    DefaultSplitOptions,
     ExtractResponse,
     GenericResponse,
     HyperAPIModel,
     JobEnvelope,
+    NestedSplitOptions,
+    NestedSplitResponse,
     ParseResponse,
     ProcessResult,
     RecentJob,
     RedactResponse,
+    SplitMode,
     SplitResponse,
     UploadLimits,
 )
@@ -983,10 +991,12 @@ class AsyncHyperAPIClient:
         if isinstance(job, Job):
             job_id = job.job_id
             op = job.op
+            mode = job.mode
             start = job.submitted_at
         else:
             job_id = job
             op = "unknown"
+            mode = None
             start = time.monotonic()
 
         loop_start = time.monotonic()
@@ -1033,7 +1043,7 @@ class AsyncHyperAPIClient:
                 # `.get("result")` never hits None (a bare `["result"]` still
                 # KeyErrors, but never the old None TypeError). Matches wait_for_jobs.
                 res = envelope.get("result")
-                return _typed_result(op, res)
+                return _typed_result(op, res, mode)
             if status == "failed":
                 raise self._exception_for_failed_job(op, envelope, job_id)
 
@@ -1439,8 +1449,8 @@ class AsyncHyperAPIClient:
         self,
         file_path: str | Path,
         *,
-        mode: str = "default",
-        options: dict | None = None,
+        mode: SplitMode | str = "default",
+        options: DefaultSplitOptions | NestedSplitOptions | AgenticSplitOptions | dict | None = None,
         force_refresh: bool = False,
         use_presigned: bool = True,
     ) -> Job:
@@ -1456,7 +1466,7 @@ class AsyncHyperAPIClient:
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None
-        return await self._submit_via_path(
+        job = await self._submit_via_path(
             "/v1/split",
             "split",
             path,
@@ -1465,6 +1475,8 @@ class AsyncHyperAPIClient:
             force_refresh=force_refresh,
             use_presigned=use_presigned,
         )
+        job.mode = mode
+        return job
 
     async def submit_redact(
         self,
@@ -1980,17 +1992,69 @@ class AsyncHyperAPIClient:
             job, timeout=poll_timeout, interval=poll_interval
         )
 
+    @overload
     async def split(
         self,
         file_path: str | Path,
         *,
-        mode: str = "default",
-        options: dict | None = None,
+        mode: Literal["default"] = ...,
+        options: DefaultSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> SplitResponse: ...
+
+    @overload
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: Literal["nested"],
+        options: NestedSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> NestedSplitResponse: ...
+
+    @overload
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: Literal["agentic"],
+        options: AgenticSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> AgenticSplitResponse: ...
+
+    @overload
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: str,
+        options: dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+    ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse: ...
+
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: SplitMode | str = "default",
+        options: DefaultSplitOptions | NestedSplitOptions | AgenticSplitOptions | dict | None = None,
         force_refresh: bool = False,
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> SplitResponse:
+    ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse:
         """Split a multi-document PDF into individual document segments.
 
         ``options`` customizes the splitter (see :py:meth:`submit_split`):
