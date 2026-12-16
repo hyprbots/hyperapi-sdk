@@ -91,6 +91,7 @@ from .client import (
     _check_server_url,
     _typed_result,
     _typed_error,
+    _busy_wait,
     _retry_after_header,
     _next_presigned_hop,
     _clean_api_key,
@@ -141,6 +142,7 @@ from .exceptions import (
     HyperAPIError,
     JobTimeoutError,
     RateLimitError,
+    ServiceBusyError,
     _strip_api_key,
 )
 
@@ -2012,6 +2014,7 @@ class AsyncHyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> SplitResponse: ...
 
     @overload
@@ -2025,6 +2028,7 @@ class AsyncHyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> NestedSplitResponse: ...
 
     @overload
@@ -2038,6 +2042,7 @@ class AsyncHyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> AgenticSplitResponse: ...
 
     @overload
@@ -2051,6 +2056,7 @@ class AsyncHyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse: ...
 
     async def split(
@@ -2063,6 +2069,7 @@ class AsyncHyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
+        busy_retries: int = 2,
     ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse:
         """Split a multi-document PDF into individual document segments.
 
@@ -2078,16 +2085,37 @@ class AsyncHyperAPIClient:
             ``confidence``, and ``sub_documents``. (Note the ``segmentation``
             wrapper: this is one level deeper than the other operations' payloads.)
         """
-        job = await self.submit_split(
-            file_path,
-            mode=mode,
-            options=options,
-            force_refresh=force_refresh,
-            use_presigned=use_presigned,
-        )
-        return await self.wait_for_job(
-            job, timeout=poll_timeout, interval=poll_interval
-        )
+        budget = poll_timeout if poll_timeout is not None else self._poll_timeout
+        start = time.monotonic()
+        attempt = 0
+        while True:
+            try:
+                job = await self.submit_split(
+                    file_path,
+                    mode=mode,
+                    options=options,
+                    force_refresh=force_refresh,
+                    use_presigned=use_presigned,
+                )
+                timeout = poll_timeout if attempt == 0 else max(
+                    0.0, budget - (time.monotonic() - start)
+                )
+                return await self.wait_for_job(job, timeout=timeout, interval=poll_interval)
+            except ServiceBusyError as e:
+                wait = _busy_wait(
+                    e,
+                    attempt=attempt,
+                    busy_retries=busy_retries,
+                    remaining=budget - (time.monotonic() - start),
+                )
+                if wait is None:
+                    raise
+                logger.info(
+                    "split_busy_retry",
+                    extra={"attempt": attempt + 1, "wait_s": wait, "request_id": e.request_id},
+                )
+                await asyncio.sleep(wait)
+                attempt += 1
 
     async def redact(
         self,

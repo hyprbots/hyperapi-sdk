@@ -665,6 +665,25 @@ def _retry_after_header(response: httpx.Response) -> int | None:
     return _parse_retry_after(value) if value else None
 
 
+def _busy_wait(
+    err: ServiceBusyError, *, attempt: int, busy_retries: int, remaining: float
+) -> float | None:
+    """Seconds to wait before submitting a busy split again, or None to raise.
+
+    The wait is the API's ``retry_after``, else 5 s doubling to a 30 s cap, and
+    never less than 1 s, so a refused request is never sent again at once. None
+    when no attempts remain or the wait would pass the caller's poll budget.
+    """
+    if attempt >= busy_retries:
+        return None
+    if err.retry_after is not None:
+        wait = float(err.retry_after)
+    else:
+        wait = min(30.0, 5.0 * 2**attempt)
+    wait = max(1.0, wait)
+    return wait if wait <= remaining else None
+
+
 def _plain(value: Any) -> Any:
     """A model passed back into the SDK, as the plain dict the helpers expect."""
     return value.to_dict() if isinstance(value, HyperAPIModel) else value
@@ -2897,6 +2916,7 @@ class HyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> SplitResponse: ...
 
     @overload
@@ -2910,6 +2930,7 @@ class HyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> NestedSplitResponse: ...
 
     @overload
@@ -2923,6 +2944,7 @@ class HyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> AgenticSplitResponse: ...
 
     @overload
@@ -2936,6 +2958,7 @@ class HyperAPIClient:
         use_presigned: bool = ...,
         poll_timeout: float | None = ...,
         poll_interval: float | None = ...,
+        busy_retries: int = ...,
     ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse: ...
 
     def split(
@@ -2948,6 +2971,7 @@ class HyperAPIClient:
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
+        busy_retries: int = 2,
     ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse:
         """Split a multi-document PDF into individual document segments.
 
@@ -2963,14 +2987,37 @@ class HyperAPIClient:
             ``confidence``, and ``sub_documents``. (Note the ``segmentation``
             wrapper: this is one level deeper than the other operations' payloads.)
         """
-        job = self.submit_split(
-            file_path,
-            mode=mode,
-            options=options,
-            force_refresh=force_refresh,
-            use_presigned=use_presigned,
-        )
-        return self.wait_for_job(job, timeout=poll_timeout, interval=poll_interval)
+        budget = poll_timeout if poll_timeout is not None else self._poll_timeout
+        start = time.monotonic()
+        attempt = 0
+        while True:
+            try:
+                job = self.submit_split(
+                    file_path,
+                    mode=mode,
+                    options=options,
+                    force_refresh=force_refresh,
+                    use_presigned=use_presigned,
+                )
+                timeout = poll_timeout if attempt == 0 else max(
+                    0.0, budget - (time.monotonic() - start)
+                )
+                return self.wait_for_job(job, timeout=timeout, interval=poll_interval)
+            except ServiceBusyError as e:
+                wait = _busy_wait(
+                    e,
+                    attempt=attempt,
+                    busy_retries=busy_retries,
+                    remaining=budget - (time.monotonic() - start),
+                )
+                if wait is None:
+                    raise
+                logger.info(
+                    "split_busy_retry",
+                    extra={"attempt": attempt + 1, "wait_s": wait, "request_id": e.request_id},
+                )
+                time.sleep(wait)
+                attempt += 1
 
     def redact(
         self,

@@ -40,7 +40,7 @@ async def test_async_busy_job_is_service_busy(mock_api, async_client, tiny_pdf):
     seed_failed(mock_api, "k5", "/v1/split", job_id="j5", error=BUSY,
                 status_code=503, error_code="BACKEND_SATURATED", retry_after_seconds=30)
     with pytest.raises(SplitServiceBusyError) as ei:
-        await async_client.split(tiny_pdf, mode="agentic")
+        await async_client.split(tiny_pdf, mode="agentic", busy_retries=0)
     assert ei.value.retry_after == 30
 
 
@@ -50,7 +50,7 @@ async def test_async_submit_503_busy_reads_retry_after_header(mock_api, async_cl
         503, headers={"Retry-After": "30"},
         json={"error": {"code": "BACKEND_SATURATED", "message": BUSY}}))
     with pytest.raises(SplitServiceBusyError) as ei:
-        await async_client.split(tiny_pdf, mode="agentic")
+        await async_client.split(tiny_pdf, mode="agentic", busy_retries=0)
     assert ei.value.retry_after == 30
 
 
