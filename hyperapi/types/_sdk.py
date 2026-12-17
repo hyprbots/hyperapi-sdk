@@ -63,7 +63,6 @@ class NestedSplitOptions(TypedDict, total=False):
 
 
 class AgenticSplitOptions(TypedDict, total=False):
-    """``options`` for ``mode="agentic"``: send ``domain`` or ``document_definition``, not both."""
+    """``options`` for ``mode="agentic"``: ``document_definition``, your own splitting rule in plain language."""
 
-    domain: Literal["us_tax_returns"]
     document_definition: str

@@ -1488,18 +1488,14 @@ class AsyncHyperAPIClient:
         the remaining sub-fields (``identifier_patterns``, ``binding_patterns``,
         ``heuristics``, ``examples``) are optional.
 
-        With ``mode="agentic"`` the splitter takes one of two options.
-        ``domain`` selects a curated set of splitting rules for that kind of
-        bundle. For US tax returns (IRS and state forms, schedules and
-        supporting statements) use ``options={"domain": "us_tax_returns"}``.
-        ``document_definition`` is a plain-language rule of your own (what
-        counts as one document, which kinds to expect). With neither, general
-        rules apply. Send one or the other: a request with both is rejected
-        with ``INVALID_OPTIONS`` (HTTP 422; for a submitted job, the job fails
-        with that ``status_code`` and ``error_code``). An unknown ``domain`` is
-        rejected the same way, with the list of available ones, and so are
-        ``custom_domain_guidelines``, ``segment_classes`` and
-        ``extend_segment_classes``, which apply to ``mode="default"`` only.
+        With ``mode="agentic"`` the splitter takes one option,
+        ``document_definition``: a plain-language rule of your own (what
+        counts as one document, which kinds to expect). Without it, general
+        rules apply. ``custom_domain_guidelines``, ``segment_classes`` and
+        ``extend_segment_classes`` apply to ``mode="default"`` only: with
+        ``mode="agentic"`` they are rejected with ``INVALID_OPTIONS`` (HTTP
+        422; for a submitted job, the job fails with that ``status_code`` and
+        ``error_code``).
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None

@@ -5,6 +5,7 @@ import typing_extensions
 
 from hyperapi import HyperAPIClient
 from hyperapi.types import (
+    AgenticSplitOptions,
     AgenticSplitResponse,
     GenericResponse,
     NestedSplitResponse,
@@ -22,9 +23,14 @@ def test_split_nested_returns_nested_model(mock_api, client, tiny_pdf):
 
 def test_split_agentic_returns_agentic_model(mock_api, client, tiny_pdf):
     submit = seed(mock_api, "doc_a", "/v1/split", job_id="job_a", result=load_fixture("split_agentic.json"))
-    r = client.split(tiny_pdf, mode="agentic", options={"domain": "us_tax_returns"})
+    r = client.split(tiny_pdf, mode="agentic", options={"document_definition": "One document per form."})
     assert isinstance(r, AgenticSplitResponse)
     assert submit.calls[0].request.url.params["mode"] == "agentic"
+
+
+def test_agentic_options_offer_only_document_definition():
+    # agentic mode takes one public option: the caller's own rule in plain language
+    assert set(AgenticSplitOptions.__annotations__) == {"document_definition"}
 
 
 def test_split_default_still_returns_split_response(mock_api, client, tiny_pdf):

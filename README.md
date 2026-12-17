@@ -41,7 +41,7 @@ Every call takes a file path, uploads the file and waits for the result.
 | `extract(file, category=None, schema=None)` | Structured fields. `category="financial"` for invoices and receipts; `schema=` to define your own output shape. | `ExtractResponse` |
 | `extract_advanced(file)` | Structured fields; detects the document type for you. | `ExtractResponse` |
 | `classify(file, options=None)` | The document type. | `ClassifyResponse` |
-| `split(file, mode="default", options=None)` | Splits a multi-document file into its documents. `mode="nested"` returns a tree of documents; `mode="agentic"` follows a rule set or your own definition. See [Split modes](#split-modes). | `SplitResponse`, `NestedSplitResponse` or `AgenticSplitResponse` |
+| `split(file, mode="default", options=None)` | Splits a multi-document file into its documents. `mode="nested"` returns a tree of documents; `mode="agentic"` follows your own definition, or general rules. See [Split modes](#split-modes). | `SplitResponse`, `NestedSplitResponse` or `AgenticSplitResponse` |
 | `redact(file, mode="redact")` | Masks personal data; `mode="deidentify"` replaces it with synthetic values. | `RedactResponse` |
 | `process(file)` | Parse and extract in one call. | `ProcessResult` |
 
@@ -59,8 +59,7 @@ doc_type = client.classify("doc.pdf").result["document_type"]
 split = client.split("binder.pdf").result
 splits = split["segmentation"]["splits"] if "segmentation" in split else []   # a single document needs no split
 
-# agentic splitter: a curated domain (US tax returns), or your own rule as document_definition
-split = client.split("return.pdf", mode="agentic", options={"domain": "us_tax_returns"}).result
+# agentic splitter: your own rule as document_definition (optional)
 split = client.split("binder.pdf", mode="agentic", options={"document_definition": "One document per invoice."}).result
 
 masked = client.redact("contract.pdf")
@@ -85,7 +84,7 @@ from hyperapi.types import NestedSplitResult
 
 parts = client.split("bundle.pdf")                                                   # default
 tree = client.split("bundle.pdf", mode="nested", options={"mode": "thorough"})
-returns = client.split("returns.pdf", mode="agentic", options={"domain": "us_tax_returns"})
+agentic = client.split("binder.pdf", mode="agentic", options={"document_definition": "One document per invoice."})
 
 if isinstance(tree.result, NestedSplitResult):        # a one-page document needs no split
     for doc in tree.result.documents:
@@ -107,9 +106,9 @@ Options per mode (plain dicts, or the `TypedDict`s in `hyperapi.types`):
   `"thorough"` (slower); `instructions`; `classes` (each node's `class_listed`
   is `True` when its `class` is one of them); `include: ["pages"]` adds one
   entry per page.
-- **`agentic`** (`AgenticSplitOptions`): `domain` (`"us_tax_returns"`) or
-  `document_definition` (your own rule in plain language), not both. Both, or
-  an option of another mode, gives `InvalidOptionsError` (422).
+- **`agentic`** (`AgenticSplitOptions`): `document_definition` (your own rule
+  in plain language). An option of another mode gives `InvalidOptionsError`
+  (422).
 
 An unknown `mode` runs `"default"`.
 

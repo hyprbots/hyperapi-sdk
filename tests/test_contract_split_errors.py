@@ -17,26 +17,26 @@ from hyperapi import (
 )
 from tests._helpers import seed_failed, seed_upload
 
-NOT_BOTH = "send options.domain or options.document_definition, not both"
+UNSUPPORTED = "options.segment_classes not supported in agentic mode: send the rule as options.document_definition"
 TOO_MANY = "too many pages (121): agentic split takes at most 120 pages"
 BUSY = "The service is at capacity. Retry later."
 
 
 def test_job_invalid_options_is_split_and_options_error(mock_api, client, tiny_pdf):
-    seed_failed(mock_api, "k1", "/v1/split", job_id="j1", error=NOT_BOTH,
+    seed_failed(mock_api, "k1", "/v1/split", job_id="j1", error=UNSUPPORTED,
                 status_code=422, error_code="INVALID_OPTIONS", retry_after_seconds=None)
     with pytest.raises(SplitInvalidOptionsError) as ei:
         client.split(tiny_pdf, mode="agentic",
-                     options={"domain": "us_tax_returns", "document_definition": "x"})
+                     options={"segment_classes": {"memo": {"description": "x"}}})
     e = ei.value
     assert isinstance(e, SplitError) and isinstance(e, InvalidOptionsError)
-    assert e.status_code == 422 and e.code == "INVALID_OPTIONS" and "not both" in str(e)
+    assert e.status_code == 422 and e.code == "INVALID_OPTIONS" and "not supported" in str(e)
 
 
 def test_submit_422_invalid_options_is_typed(mock_api, client, tiny_pdf):
     seed_upload(mock_api, "k2")
     mock_api.post("/v1/split").mock(return_value=httpx.Response(
-        422, json={"error": {"code": "INVALID_OPTIONS", "message": NOT_BOTH}}))
+        422, json={"error": {"code": "INVALID_OPTIONS", "message": UNSUPPORTED}}))
     with pytest.raises(SplitInvalidOptionsError) as ei:
         client.split(tiny_pdf, mode="agentic")
     assert ei.value.status_code == 422 and isinstance(ei.value, SplitError)

@@ -14,13 +14,13 @@ from hyperapi import (
 )
 from tests._helpers import seed_failed, seed_upload
 
-NOT_BOTH = "send options.domain or options.document_definition, not both"
+UNSUPPORTED = "options.segment_classes not supported in agentic mode: send the rule as options.document_definition"
 TOO_MANY = "too many pages (121): agentic split takes at most 120 pages"
 BUSY = "The service is at capacity. Retry later."
 
 
 async def test_async_job_invalid_options_is_typed(mock_api, async_client, tiny_pdf):
-    seed_failed(mock_api, "k1", "/v1/split", job_id="j1", error=NOT_BOTH,
+    seed_failed(mock_api, "k1", "/v1/split", job_id="j1", error=UNSUPPORTED,
                 status_code=422, error_code="INVALID_OPTIONS", retry_after_seconds=None)
     with pytest.raises(SplitInvalidOptionsError) as ei:
         await async_client.split(tiny_pdf, mode="agentic")

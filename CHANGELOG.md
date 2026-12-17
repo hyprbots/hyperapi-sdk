@@ -36,9 +36,8 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `INVALID_OPTIONS` raises `SplitInvalidOptionsError`, in place of a plain
   `SplitError`. Both are subclasses, so `except SplitError` still catches
   them; only code that checks `type(e) is SplitError` sees the difference.
-- Docs: with `mode="agentic"`, a request with both `domain` and
-  `document_definition`, or with an option of `mode="default"`, is rejected
-  with `INVALID_OPTIONS` (422); it is not ignored.
+- Docs: with `mode="agentic"`, a request with an option of `mode="default"`
+  is rejected with `INVALID_OPTIONS` (422); it is not ignored.
 - New direct dependency: `typing_extensions>=4.6.1` (already installed with
   pydantic).
 - Docs for `mode="default"`: `segment_classes` maps a label to

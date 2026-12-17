@@ -93,7 +93,7 @@ def test_busy_without_retry_after_still_waits(mock_api, client, tiny_pdf, slept)
 def test_invalid_options_is_not_retried(mock_api, client, tiny_pdf, slept):
     bad = httpx.Response(200, json={
         "job_id": "j1", "status": "failed", "request_id": "req-x", "result": None,
-        "error": "send options.domain or options.document_definition, not both",
+        "error": "options.segment_classes not supported in agentic mode: send the rule as options.document_definition",
         "status_code": 422, "error_code": "INVALID_OPTIONS", "retry_after_seconds": None,
     })
     submit = _seed_jobs(mock_api, {"j1": bad, "j2": _done("j2")})
