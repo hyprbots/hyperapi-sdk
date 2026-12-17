@@ -1385,8 +1385,11 @@ class AsyncHyperAPIClient:
 
         Advanced extraction auto-detects the document type (no ``category``
         needed): invoice-family documents use the built-in invoice and receipt
-        fields, everything else schema-less grounded extraction. Returns the same
-        envelope shape as :py:meth:`submit_extract`.
+        fields; bank statements, cheques, remittance advices, credit notes and
+        debit notes use built-in fields for their type (a bank statement returns
+        its transactions as line items); everything else gets schema-less
+        grounded extraction. Returns the same envelope shape as
+        :py:meth:`submit_extract`.
 
         ``parse_mode`` selects the parse mode (``"fast"``/``"advanced"``,
         same meaning as :py:meth:`submit_extract`).
@@ -1970,8 +1973,10 @@ class AsyncHyperAPIClient:
         """Advanced extraction — auto-detects the document type, no ``category``.
 
         Invoice-family documents use the built-in invoice and receipt fields;
-        everything else schema-less grounded extraction. Submits asynchronously and
-        polls until done. Returns the same envelope shape as :py:meth:`extract`.
+        bank statements, cheques, remittance advices, credit notes and debit
+        notes use built-in fields for their type; everything else gets
+        schema-less grounded extraction. Submits asynchronously and polls until
+        done. Returns the same envelope shape as :py:meth:`extract`.
         ``force_refresh=True`` reprocesses instead of returning the stored
         result (see :py:meth:`submit_extract_advanced`).
         """

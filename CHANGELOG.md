@@ -44,6 +44,11 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{description, standalone}`; `extend_segment_classes` is a bool. Today
   `extend_segment_classes`, `standalone` and `custom_domain_guidelines.examples`
   are accepted but not applied (the reply lists them in `metadata.warnings`).
+- Docs: `extract_advanced()` and `submit_extract_advanced()` list the document
+  types with built-in fields. Bank statements, cheques, remittance advices,
+  credit notes and debit notes now join invoices and receipts; a bank statement
+  returns its transactions as line items. The server picks the fields, so no
+  code change is needed.
 
 ## [0.8.0] - 2026-12-01
 
