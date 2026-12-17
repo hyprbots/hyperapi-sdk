@@ -217,6 +217,8 @@ paths:
       - $ref: '#/components/parameters/ForceRefresh'
       - name: mode
         in: query
+        description: '`default`, `nested` or `agentic`. Each mode returns its own reply shape (SplitResponse,
+          NestedSplitResponse, AgenticSplitResponse). An unknown value runs `default`.'
         schema:
           type: string
           pattern: ^[a-z][a-z0-9-]*$
@@ -231,6 +233,8 @@ paths:
               schema:
                 anyOf:
                 - $ref: '#/components/schemas/SplitResponse'
+                - $ref: '#/components/schemas/NestedSplitResponse'
+                - $ref: '#/components/schemas/AgenticSplitResponse'
                 - $ref: '#/components/schemas/AsyncJobAccepted'
         default:
           $ref: '#/components/responses/Error'
@@ -737,6 +741,8 @@ components:
           - $ref: '#/components/schemas/ExtractResponse'
           - $ref: '#/components/schemas/ClassifyResponse'
           - $ref: '#/components/schemas/SplitResponse'
+          - $ref: '#/components/schemas/NestedSplitResponse'
+          - $ref: '#/components/schemas/AgenticSplitResponse'
           - $ref: '#/components/schemas/RedactResponse'
           - type: 'null'
         error:
@@ -1867,7 +1873,7 @@ components:
         metadata:
           type: object
           additionalProperties: true
-          description: Currently always empty.
+          description: '`version` (`split-legacy/1`) and `warnings`.'
     SplitSegment:
       type: object
       additionalProperties: true
@@ -1899,7 +1905,7 @@ components:
           - integer
           - number
           - 'null'
-          description: 0-10.
+          description: Null in default mode (default splits are not scored).
         identifying_features:
           type:
           - string
@@ -1918,6 +1924,277 @@ components:
                 - 'null'
               fingerprint: {}
               initiation_evidence: {}
+    NestedSplitResponse:
+      type: object
+      additionalProperties: true
+      description: Reply of /v1/split?mode=nested (sync, or a completed split job).
+      required:
+      - status
+      - request_id
+      - task
+      - model_used
+      - cached
+      - result
+      - duration_ms
+      - metadata
+      properties:
+        status:
+          type: string
+          const: success
+        request_id:
+          type: string
+        task:
+          type: string
+          const: split
+        model_used:
+          type: string
+        cached:
+          type: boolean
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/NestedSplitResult'
+          - $ref: '#/components/schemas/SplitNotRequired'
+        ocr_text:
+          type: string
+        duration_ms:
+          type: integer
+        metadata:
+          $ref: '#/components/schemas/ResponseMetadata'
+        dashboard_url:
+          type: string
+    NestedSplitResult:
+      type: object
+      additionalProperties: true
+      description: Documents as a tree. A document can contain documents (an attachment, an enclosed form).
+      required:
+      - version
+      - total_pages
+      - documents
+      - cases
+      properties:
+        version:
+          type: string
+          description: Reply shape version, `split-nested/1`.
+        total_pages:
+          type: integer
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedDocument'
+        cases:
+          type: array
+          description: Groups of top-level document ids that belong together (for example a letter and the form
+            it refers to).
+          items:
+            type: array
+            items:
+              type: string
+        pages:
+          type: array
+          description: One entry per page; only with `options.include` containing `pages`.
+          items:
+            $ref: '#/components/schemas/NestedPage'
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/SplitWarning'
+        metadata:
+          $ref: '#/components/schemas/NestedSplitMetadata'
+    NestedDocument:
+      type: object
+      additionalProperties: true
+      required:
+      - id
+      - class
+      - start_page
+      - end_page
+      - documents
+      properties:
+        id:
+          type: string
+          description: '`D1`, `D2`; a contained document adds its position: `D1.2`.'
+        class:
+          type: string
+          description: What the document is.
+        class_listed:
+          type:
+          - boolean
+          - 'null'
+          description: True when `class` is one of the caller's `options.classes`; null when none were sent.
+        start_page:
+          type: integer
+          description: 1-based, inclusive; includes contained documents.
+        end_page:
+          type: integer
+          description: 1-based, inclusive; includes contained documents.
+        own_pages:
+          type: array
+          description: Pages of this document itself, without its contained documents.
+          items:
+            type: integer
+        depth:
+          type: integer
+          description: 0 for a top-level document.
+        parent:
+          type:
+          - string
+          - 'null'
+        identifiers:
+          type:
+          - string
+          - 'null'
+          description: Names, numbers and dates that identify the document.
+        evidence:
+          type: object
+          additionalProperties: true
+        relation:
+          type:
+          - string
+          - 'null'
+          description: Top-level documents only.
+        linked_to:
+          type: array
+          description: Top-level documents only; ids of related top-level documents.
+          items:
+            type: string
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/NestedDocument'
+    NestedPage:
+      type: object
+      additionalProperties: true
+      properties:
+        page:
+          type: integer
+        document:
+          type:
+          - string
+          - 'null'
+          description: Id of the document that owns the page.
+        role:
+          type:
+          - string
+          - 'null'
+        repaired:
+          type: boolean
+    NestedSplitMetadata:
+      type: object
+      additionalProperties: true
+      properties:
+        mode:
+          type: string
+          description: '`quick` or `thorough`.'
+    SplitWarning:
+      type: object
+      additionalProperties: true
+      required:
+      - code
+      properties:
+        code:
+          type: string
+        reason:
+          type: string
+    AgenticSplitResponse:
+      type: object
+      additionalProperties: true
+      description: Reply of /v1/split?mode=agentic (sync, or a completed split job).
+      required:
+      - status
+      - request_id
+      - task
+      - model_used
+      - cached
+      - result
+      - duration_ms
+      - metadata
+      properties:
+        status:
+          type: string
+          const: success
+        request_id:
+          type: string
+        task:
+          type: string
+          const: split
+        model_used:
+          type: string
+        cached:
+          type: boolean
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/AgenticSplitResult'
+          - $ref: '#/components/schemas/SplitNotRequired'
+        ocr_text:
+          type: string
+        duration_ms:
+          type: integer
+        metadata:
+          $ref: '#/components/schemas/ResponseMetadata'
+        dashboard_url:
+          type: string
+    AgenticSplitResult:
+      type: object
+      additionalProperties: true
+      required:
+      - segmentation
+      properties:
+        segmentation:
+          $ref: '#/components/schemas/AgenticSegmentation'
+        segments:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        page_count:
+          type: integer
+        metadata:
+          $ref: '#/components/schemas/AgenticSplitMetadata'
+    AgenticSegmentation:
+      type: object
+      additionalProperties: true
+      required:
+      - splits
+      properties:
+        splits:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgenticSegment'
+    AgenticSplitMetadata:
+      type: object
+      additionalProperties: true
+      properties:
+        version:
+          type: string
+          description: Reply shape version, `split-agentic/1`.
+    AgenticSegment:
+      type: object
+      additionalProperties: true
+      required:
+      - start_page
+      - end_page
+      properties:
+        start_page:
+          type: integer
+          description: 1-based, inclusive.
+        end_page:
+          type: integer
+          description: 1-based, inclusive.
+        split_label:
+          type:
+          - string
+          - 'null'
+          description: Always `document`.
+        confidence:
+          type:
+          - number
+          - 'null'
+          description: 0-1.
+        sub_documents:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     SplitNotRequired:
       type: object
       additionalProperties: true

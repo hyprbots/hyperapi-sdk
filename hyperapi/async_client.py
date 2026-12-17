@@ -62,7 +62,9 @@ import time
 import uuid
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from typing_extensions import overload
 from collections.abc import Awaitable, Callable, Iterable
 
 import httpx
@@ -88,6 +90,9 @@ from .client import (
     _check_page_cap,
     _check_server_url,
     _typed_result,
+    _typed_error,
+    _busy_wait,
+    _retry_after_header,
     _next_presigned_hop,
     _clean_api_key,
     _download_transport_error,
@@ -112,15 +117,21 @@ from .types import (
     BatchCreateResponse,
     BatchListResponse,
     BatchStatusResponse,
+    AgenticSplitOptions,
+    AgenticSplitResponse,
     ClassifyResponse,
+    DefaultSplitOptions,
     ExtractResponse,
     GenericResponse,
     HyperAPIModel,
     JobEnvelope,
+    NestedSplitOptions,
+    NestedSplitResponse,
     ParseResponse,
     ProcessResult,
     RecentJob,
     RedactResponse,
+    SplitMode,
     SplitResponse,
     UploadLimits,
 )
@@ -131,6 +142,7 @@ from .exceptions import (
     HyperAPIError,
     JobTimeoutError,
     RateLimitError,
+    ServiceBusyError,
     _strip_api_key,
 )
 
@@ -527,7 +539,8 @@ class AsyncHyperAPIClient:
                 if error_cls is DocumentUploadError
                 else f"Document exceeds the page or size limit for {op_name}"
             )
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(resp, fallback),
                 status_code=413,
                 request_id=rid,
@@ -631,10 +644,12 @@ class AsyncHyperAPIClient:
             response, request_id=request_id, error_cls=error_cls, op_name=op_name
         )
         if response.status_code not in (200, 202):
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(response, f"{op_name} submission failed"),
                 status_code=response.status_code,
                 request_id=_request_id_of(response, request_id),
+                retry_after=_retry_after_header(response),
                 **_error_fields(response),
             )
 
@@ -677,10 +692,12 @@ class AsyncHyperAPIClient:
             response, request_id=request_id, error_cls=error_cls, op_name=op_name
         )
         if response.status_code not in (200, 202):
-            raise error_cls(
+            raise _typed_error(
+                error_cls,
                 _server_message(response, f"{op_name} submission failed"),
                 status_code=response.status_code,
                 request_id=_request_id_of(response, request_id),
+                retry_after=_retry_after_header(response),
                 **_error_fields(response),
             )
 
@@ -983,10 +1000,12 @@ class AsyncHyperAPIClient:
         if isinstance(job, Job):
             job_id = job.job_id
             op = job.op
+            mode = job.mode
             start = job.submitted_at
         else:
             job_id = job
             op = "unknown"
+            mode = None
             start = time.monotonic()
 
         loop_start = time.monotonic()
@@ -1033,7 +1052,7 @@ class AsyncHyperAPIClient:
                 # `.get("result")` never hits None (a bare `["result"]` still
                 # KeyErrors, but never the old None TypeError). Matches wait_for_jobs.
                 res = envelope.get("result")
-                return _typed_result(op, res)
+                return _typed_result(op, res, mode)
             if status == "failed":
                 raise self._exception_for_failed_job(op, envelope, job_id)
 
@@ -1123,13 +1142,15 @@ class AsyncHyperAPIClient:
         status_code = envelope.get("status_code")
         message = f"(HTTP {status_code}) {raw}" if status_code else raw
         cls = _OP_TO_ERROR.get(op, HyperAPIError)
-        return cls(
+        code = envelope.get("error_code")
+        retry_after = envelope.get("retry_after_seconds")
+        return _typed_error(
+            cls,
             message,
             status_code=status_code,
             request_id=envelope.get("request_id"),
-            code=envelope.get("error_code")
-            if isinstance(envelope.get("error_code"), str)
-            else None,
+            code=code if isinstance(code, str) else None,
+            retry_after=retry_after if isinstance(retry_after, int) else None,
         )
 
     # ── Public submit_<op> methods ───────────────────────────────────────
@@ -1364,8 +1385,11 @@ class AsyncHyperAPIClient:
 
         Advanced extraction auto-detects the document type (no ``category``
         needed): invoice-family documents use the built-in invoice and receipt
-        fields, everything else schema-less grounded extraction. Returns the same
-        envelope shape as :py:meth:`submit_extract`.
+        fields; bank statements, cheques, remittance advices, credit notes and
+        debit notes use built-in fields for their type (a bank statement returns
+        its transactions as line items); everything else gets schema-less
+        grounded extraction. Returns the same envelope shape as
+        :py:meth:`submit_extract`.
 
         ``parse_mode`` selects the parse mode (``"fast"``/``"advanced"``,
         same meaning as :py:meth:`submit_extract`).
@@ -1439,24 +1463,46 @@ class AsyncHyperAPIClient:
         self,
         file_path: str | Path,
         *,
-        mode: str = "default",
-        options: dict | None = None,
+        mode: SplitMode | str = "default",
+        options: DefaultSplitOptions | NestedSplitOptions | AgenticSplitOptions | dict | None = None,
         force_refresh: bool = False,
         use_presigned: bool = True,
     ) -> Job:
         """Submit a split job asynchronously and return immediately.
 
-        ``options`` is an optional dict of splitter knobs, sent as a JSON
-        form field and validated server-side: ``use_thinking``,
-        ``segment_classes``, ``extend_segment_classes``, and
+        ``mode`` picks the splitter: ``"default"``, ``"nested"`` or
+        ``"agentic"`` (see :py:meth:`split` for what each returns). An unknown
+        value runs ``"default"``. The returned :class:`Job` records the mode,
+        so :py:meth:`wait_for_job` returns that mode's reply model. This
+        method never retries a busy refusal; :py:meth:`split` does.
+
+        With ``mode="nested"``, ``options`` takes ``mode`` (``"quick"``, the
+        default, or ``"thorough"``, slower), ``instructions``, ``classes`` and
+        ``include`` (``["pages"]`` adds one entry per page); see
+        :class:`~hyperapi.types.NestedSplitOptions`.
+
+        With ``mode="default"``, ``options`` is an optional dict of splitter
+        knobs, sent as a JSON form field and validated server-side:
+        ``use_thinking`` (True: the slower, more careful path; omitted or
+        False: the quick path), ``segment_classes`` (label -> ``{description,
+        standalone}``), ``extend_segment_classes`` (bool), and
         ``custom_domain_guidelines`` — a nested object whose ``domain_name``
         sub-field is **required** when ``custom_domain_guidelines`` is given;
         the remaining sub-fields (``identifier_patterns``, ``binding_patterns``,
         ``heuristics``, ``examples``) are optional.
+
+        With ``mode="agentic"`` the splitter takes one option,
+        ``document_definition``: a plain-language rule of your own (what
+        counts as one document, which kinds to expect). Without it, general
+        rules apply. ``custom_domain_guidelines``, ``segment_classes`` and
+        ``extend_segment_classes`` apply to ``mode="default"`` only: with
+        ``mode="agentic"`` they are rejected with ``INVALID_OPTIONS`` (HTTP
+        422; for a submitted job, the job fails with that ``status_code`` and
+        ``error_code``).
         """
         path = self._resolve_path(file_path)
         data = {"options": json.dumps(options)} if options is not None else None
-        return await self._submit_via_path(
+        job = await self._submit_via_path(
             "/v1/split",
             "split",
             path,
@@ -1465,6 +1511,8 @@ class AsyncHyperAPIClient:
             force_refresh=force_refresh,
             use_presigned=use_presigned,
         )
+        job.mode = mode
+        return job
 
     async def submit_redact(
         self,
@@ -1925,8 +1973,10 @@ class AsyncHyperAPIClient:
         """Advanced extraction — auto-detects the document type, no ``category``.
 
         Invoice-family documents use the built-in invoice and receipt fields;
-        everything else schema-less grounded extraction. Submits asynchronously and
-        polls until done. Returns the same envelope shape as :py:meth:`extract`.
+        bank statements, cheques, remittance advices, credit notes and debit
+        notes use built-in fields for their type; everything else gets
+        schema-less grounded extraction. Submits asynchronously and polls until
+        done. Returns the same envelope shape as :py:meth:`extract`.
         ``force_refresh=True`` reprocesses instead of returning the stored
         result (see :py:meth:`submit_extract_advanced`).
         """
@@ -1980,41 +2030,153 @@ class AsyncHyperAPIClient:
             job, timeout=poll_timeout, interval=poll_interval
         )
 
+    @overload
     async def split(
         self,
         file_path: str | Path,
         *,
-        mode: str = "default",
-        options: dict | None = None,
+        mode: Literal["default"] = ...,
+        options: DefaultSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+        busy_retries: int = ...,
+    ) -> SplitResponse: ...
+
+    @overload
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: Literal["nested"],
+        options: NestedSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+        busy_retries: int = ...,
+    ) -> NestedSplitResponse: ...
+
+    @overload
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: Literal["agentic"],
+        options: AgenticSplitOptions | dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+        busy_retries: int = ...,
+    ) -> AgenticSplitResponse: ...
+
+    @overload
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: str,
+        options: dict | None = ...,
+        force_refresh: bool = ...,
+        use_presigned: bool = ...,
+        poll_timeout: float | None = ...,
+        poll_interval: float | None = ...,
+        busy_retries: int = ...,
+    ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse: ...
+
+    async def split(
+        self,
+        file_path: str | Path,
+        *,
+        mode: SplitMode | str = "default",
+        options: DefaultSplitOptions | NestedSplitOptions | AgenticSplitOptions | dict | None = None,
         force_refresh: bool = False,
         use_presigned: bool = True,
         poll_timeout: float | None = None,
         poll_interval: float | None = None,
-    ) -> SplitResponse:
-        """Split a multi-document PDF into individual document segments.
+        busy_retries: int = 2,
+    ) -> SplitResponse | NestedSplitResponse | AgenticSplitResponse | GenericResponse:
+        """Split a multi-document file into its documents.
 
-        ``options`` customizes the splitter (see :py:meth:`submit_split`):
-        ``use_thinking``, ``segment_classes``, ``extend_segment_classes``,
-        and ``custom_domain_guidelines`` (its ``domain_name`` sub-field is
-        required when the object is supplied).
+        ``mode`` picks the splitter; each mode returns its own model:
 
-        Returns:
-            Response envelope. The detected parts are at
-            ``result["result"]["segmentation"]["splits"]`` — a list where each
-            item has ``split_label``, ``start_page``, ``end_page``,
-            ``confidence``, and ``sub_documents``. (Note the ``segmentation``
-            wrapper: this is one level deeper than the other operations' payloads.)
+        - ``"default"`` → :class:`~hyperapi.types.SplitResponse`. The parts
+          are at ``result["result"]["segmentation"]["splits"]`` (one level
+          deeper than the other operations' payloads); each has
+          ``split_label``, ``start_page``, ``end_page``, ``confidence``
+          (``None`` in this mode) and ``sub_documents``.
+        - ``"nested"`` → :class:`~hyperapi.types.NestedSplitResponse`. A tree
+          of documents at ``result["result"]["documents"]``. Each node has an
+          ``id`` (``"D1"``; ``"D1.2"`` is the second child of ``"D1"``), a
+          ``class`` (``class_`` as an attribute), ``class_listed`` (True when
+          ``class`` is one of the ``classes`` you sent), its pages and its
+          child ``documents``. ``cases`` groups top-level documents that
+          belong to each other.
+        - ``"agentic"`` → :class:`~hyperapi.types.AgenticSplitResponse`. A
+          ``segmentation.splits`` list in the ``"default"`` shape, where
+          ``split_label`` is usually ``"document"`` and ``confidence`` is 0 to
+          1 (``None`` when there is no score), and ``page_count``. At most 120
+          pages.
+
+        An unknown ``mode`` runs ``"default"``. A one-page document needs no
+        split: in every mode, ``result["result"].get("not_required")`` is then
+        True.
+
+        ``options`` depends on the mode (see :py:meth:`submit_split`):
+        :class:`~hyperapi.types.DefaultSplitOptions`,
+        :class:`~hyperapi.types.NestedSplitOptions` or
+        :class:`~hyperapi.types.AgenticSplitOptions`. A plain ``dict`` works too.
+
+        The agentic splitter runs a few jobs at a time and answers busy when
+        it is full. ``split()`` then waits the ``retry_after`` the API sends
+        and submits again, up to ``busy_retries`` times (default 2), when at
+        least 15 s of ``poll_timeout`` is left after the wait. A refused job is
+        not billed. Pass
+        ``busy_retries=0`` to get the error at once.
+
+        Raises:
+            SplitInvalidOptionsError: The API refused ``options`` (422). Also
+                an :class:`InvalidOptionsError`.
+            SplitDocumentTooLargeError: The document is over the page or size
+                limit (413). Also a :class:`DocumentTooLargeError`.
+            SplitServiceBusyError: Still busy after ``busy_retries``. Also a
+                :class:`ServiceBusyError`; see its ``retry_after``.
+            SplitError: Any other failure. Each error above is also a
+                ``SplitError``.
         """
-        job = await self.submit_split(
-            file_path,
-            mode=mode,
-            options=options,
-            force_refresh=force_refresh,
-            use_presigned=use_presigned,
-        )
-        return await self.wait_for_job(
-            job, timeout=poll_timeout, interval=poll_interval
-        )
+        budget = poll_timeout if poll_timeout is not None else self._poll_timeout
+        start = time.monotonic()
+        attempt = 0
+        while True:
+            try:
+                job = await self.submit_split(
+                    file_path,
+                    mode=mode,
+                    options=options,
+                    force_refresh=force_refresh,
+                    use_presigned=use_presigned,
+                )
+                timeout = poll_timeout if attempt == 0 else max(
+                    0.0, budget - (time.monotonic() - start)
+                )
+                return await self.wait_for_job(job, timeout=timeout, interval=poll_interval)
+            except ServiceBusyError as e:
+                wait = _busy_wait(
+                    e,
+                    attempt=attempt,
+                    busy_retries=busy_retries,
+                    remaining=budget - (time.monotonic() - start),
+                )
+                if wait is None:
+                    raise
+                logger.info(
+                    "split_busy_retry",
+                    extra={"attempt": attempt + 1, "wait_s": wait, "request_id": e.request_id},
+                )
+                await asyncio.sleep(wait)
+                attempt += 1
 
     async def redact(
         self,

@@ -21,9 +21,15 @@ from .exceptions import (
     RateLimitError,
     RedactError,
     SplitError,
+    InvalidOptionsError,
+    DocumentTooLargeError,
+    ServiceBusyError,
+    SplitInvalidOptionsError,
+    SplitDocumentTooLargeError,
+    SplitServiceBusyError,
 )
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 # Library-style logger: silent unless the application configures handlers.
 # Customers opt in with: `logging.getLogger("hyperapi").setLevel(logging.INFO)`.
@@ -42,6 +48,12 @@ __all__ = [
     "ExtractError",
     "ClassifyError",
     "SplitError",
+    "InvalidOptionsError",
+    "DocumentTooLargeError",
+    "ServiceBusyError",
+    "SplitInvalidOptionsError",
+    "SplitDocumentTooLargeError",
+    "SplitServiceBusyError",
     "RedactError",
     "DocumentUploadError",
     "__version__",

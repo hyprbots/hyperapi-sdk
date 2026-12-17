@@ -245,6 +245,63 @@ class RedactError(HyperAPIError):
     pass
 
 
+class InvalidOptionsError(HyperAPIError):
+    """The API refused the request's options (HTTP 422, ``code == "INVALID_OPTIONS"``).
+
+    Raised for split (as :class:`SplitInvalidOptionsError`); other operations
+    raise their own error class for a 422. The message says what to change.
+    Sending the same request again gives the same answer.
+    """
+
+
+class DocumentTooLargeError(HyperAPIError):
+    """The document exceeds the page or size limit (HTTP 413).
+
+    Raised for split (as :class:`SplitDocumentTooLargeError`); other operations
+    raise their own error class for a 413.
+    """
+
+
+class ServiceBusyError(HyperAPIError):
+    """The service is at capacity (HTTP 503, ``code == "BACKEND_SATURATED"``).
+
+    Raised for split (as :class:`SplitServiceBusyError`). Send the request
+    again after ``retry_after`` seconds; ``split()`` does this itself (see its
+    ``busy_retries``). A refused request is not billed.
+
+    Attributes:
+        retry_after: Seconds to wait before sending the request again, when the
+            API says; ``None`` otherwise.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        status_code: int | None = None,
+        request_id: str | None = None,
+        *,
+        retry_after: int | None = None,
+        code: str | None = None,
+        details: dict | None = None,
+    ):
+        super().__init__(
+            message, status_code, request_id, code=code, details=details
+        )
+        self.retry_after = retry_after
+
+
+class SplitInvalidOptionsError(SplitError, InvalidOptionsError):
+    """A split request's options were refused (422). Also a :class:`SplitError`."""
+
+
+class SplitDocumentTooLargeError(SplitError, DocumentTooLargeError):
+    """A split document exceeds the page or size limit (413). Also a :class:`SplitError`."""
+
+
+class SplitServiceBusyError(SplitError, ServiceBusyError):
+    """The splitter is at capacity (503). Also a :class:`SplitError`."""
+
+
 class DocumentUploadError(HyperAPIError):
     """Raised when the presigned-URL flow fails (upload-URL request or the file upload)."""
     pass

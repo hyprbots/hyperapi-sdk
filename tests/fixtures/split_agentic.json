@@ -1,0 +1,52 @@
+{
+  "status": "success",
+  "request_id": "3b38338b-6e1a-4d43-946d-c99bd09bbf79",
+  "task": "split",
+  "model_used": "HyperLM",
+  "cached": false,
+  "result": {
+    "segmentation": {
+      "splits": [
+        {
+          "split_label": "document",
+          "start_page": 1,
+          "end_page": 3,
+          "confidence": 1,
+          "sub_documents": []
+        },
+        {
+          "split_label": "document",
+          "start_page": 4,
+          "end_page": 4,
+          "confidence": 1,
+          "sub_documents": []
+        }
+      ]
+    },
+    "segments": [
+      {
+        "start_page": 1,
+        "end_page": 3,
+        "confidence": 1
+      },
+      {
+        "start_page": 4,
+        "end_page": 4,
+        "confidence": 1
+      }
+    ],
+    "page_count": 20,
+    "metadata": {
+      "version": "split-agentic/1"
+    }
+  },
+  "ocr_text": "\u2026",
+  "duration_ms": 26766,
+  "metadata": {
+    "pages": 20,
+    "source": "document_key",
+    "filename": "bundle.pdf",
+    "file_size": 18688
+  },
+  "dashboard_url": "https://apis.hyperbots.com/dashboard/playground"
+}

@@ -273,7 +273,8 @@ OP_413_CASES = [
     ("/v1/extract", "submit_extract", "ExtractError"),
     ("/v1/extract-omni", "submit_extract_advanced", "ExtractError"),
     ("/v1/classify", "submit_classify", "ClassifyError"),
-    ("/v1/split", "submit_split", "SplitError"),
+    # split: a narrower class that is still a SplitError (0.9.0)
+    ("/v1/split", "submit_split", "SplitDocumentTooLargeError"),
     ("/v1/redact", "submit_redact", "RedactError"),
 ]
 

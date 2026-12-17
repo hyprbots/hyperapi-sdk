@@ -1,0 +1,42 @@
+{
+  "status": "success",
+  "request_id": "f8bd2d79-1339-4b72-b4e5-6314c4af2f5b",
+  "task": "split",
+  "model_used": "HyperLM",
+  "cached": false,
+  "result": {
+    "segmentation": {
+      "splits": [
+        {
+          "split_label": "business letter",
+          "start_page": 1,
+          "end_page": 2,
+          "confidence": null,
+          "identifying_features": "Example Co., invoice 1001",
+          "sub_documents": []
+        },
+        {
+          "split_label": "account statement",
+          "start_page": 3,
+          "end_page": 7,
+          "confidence": null,
+          "identifying_features": "Example Co., invoice 1001",
+          "sub_documents": []
+        }
+      ]
+    },
+    "metadata": {
+      "version": "split-legacy/1",
+      "warnings": []
+    }
+  },
+  "ocr_text": "\u2026",
+  "duration_ms": 25119,
+  "metadata": {
+    "pages": 20,
+    "source": "document_key",
+    "filename": "bundle.pdf",
+    "file_size": 18973
+  },
+  "dashboard_url": "https://apis.hyperbots.com/dashboard/playground"
+}
